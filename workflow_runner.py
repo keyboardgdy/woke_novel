@@ -29,21 +29,22 @@ from project_info import ProjectInfo, create_project_info
 # 步骤定义（序号 -> 名称）
 STEP_FILES = {
     "01": "01 创意方案生成.md",
-    "02": "02 创意方案补充.md",
+    "02": "02 创意开发.md",
     "03": "03 世界观与设定生成.md",
     "04": "04 人物档案与人物关系.md",
+    "04a": "04a 核心故事模型.md",
     "05": "05 故事主轴.md",
     "05a": "05a 幕次框架.md",
     "05b": "05b 幕次核心骨架.md",
-    "05c": "05c 全书规划审校.md",
-    "06": "06 开篇剧情提取.md",
-    "07": "07 开篇剧情梗概.md",
-    "08": "08 开篇写作指南.md",
+    "05c": "05c 全书规划整合.md",
+    "06": "06 开篇章节定锚.md",
+    "07": "07 开篇场景因果设计.md",
+    "08": "08 开篇正文实施指南.md",
     "09": "09 开篇正文创作.md",
     "10": "10 状态文档.md",
-    "11": "11 剧情生成方向指导.md",
-    "12": "12 剧情梗概设计.md",
-    "13": "13 写作指南.md",
+    "11": "11 章节状态对齐.md",
+    "12": "12 场景因果设计.md",
+    "13": "13 正文实施指南.md",
     "14": "14 正文创作.md",
     "15": "15 状态文档.md",
     "16": "16 故事梗概精简.md",
@@ -59,21 +60,22 @@ STEP_FILES = {
 
 STEP_NAMES = {
     "01": "创意方案生成",
-    "02": "创意方案补充",
+    "02": "创意开发",
     "03": "世界观与设定生成",
     "04": "人物档案与人物关系",
+    "04a": "核心故事模型",
     "05": "故事主轴",
     "05a": "幕次框架",
     "05b": "幕次核心骨架",
-    "05c": "全书规划审校",
-    "06": "开篇剧情提取",
-    "07": "开篇剧情梗概",
-    "08": "开篇写作指南",
+    "05c": "全书规划整合",
+    "06": "开篇章节定锚",
+    "07": "开篇场景因果设计",
+    "08": "开篇正文实施指南",
     "09": "开篇正文创作",
     "10": "状态文档",
-    "11": "剧情生成方向指导",
-    "12": "剧情梗概设计",
-    "13": "写作指南",
+    "11": "章节状态对齐",
+    "12": "场景因果设计",
+    "13": "正文实施指南",
     "14": "正文创作",
     "15": "状态文档",
     "16": "故事梗概精简",
@@ -93,6 +95,7 @@ DEFAULT_SYSTEM_PROMPT_FILE = RULES_ROOT / "00 系统提示词.md"
 FINAL_REVISION_REPORT = "终稿重构报告.md"
 FINAL_REVISION_MARKER = "终稿重构完成：是"
 FINAL_REVISION_BATCH_SIZE = 8
+FINAL_REVISION_CONTRACT_VERSION = 2
 
 
 # 中文数字解析（支持 0-99，兼容 "三"/"十"/"十二"/"二十"/"二十六" 等写法）
@@ -444,12 +447,13 @@ class WorkflowRunner:
 
     @staticmethod
     def _validate_revision_report(
-        report_path: Path, marker: str, expected_count: int = None
+        report_path: Path, marker: str, expected_count: int = None,
+        expected_names: List[str] = None,
     ) -> tuple[bool, str]:
         if not report_path.is_file():
             return False, f"缺少批次报告: {report_path}"
         content = report_path.read_text(encoding="utf-8")
-        if marker not in content:
+        if not re.search(rf"(?m)^{re.escape(marker)}\s*$", content):
             return False, f"报告缺少完成标记: {marker}"
         if expected_count is not None:
             count_match = re.search(
@@ -459,6 +463,96 @@ class WorkflowRunner:
                 return False, (
                     f"报告处理章节数与批次不一致: {report_path.name}"
                 )
+        if expected_names is not None:
+            names_match = re.search(
+                r"(?m)^处理章节[：:]\s*(.+?)\s*$", content
+            )
+            actual_names = (
+                re.findall(r"正文v\d+\.md", names_match.group(1))
+                if names_match else []
+            )
+            if actual_names != expected_names:
+                return False, (
+                    f"报告处理章节列表与批次不一致: {report_path.name}"
+                )
+        return True, ""
+
+    @staticmethod
+    def _chapter_hashes(chapters: List[Path]) -> Dict[str, str]:
+        """返回章节集合的稳定哈希，用于约束步骤 19 的读写边界。"""
+        return {
+            path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in chapters
+        }
+
+    def _write_revision_snapshot(
+        self, phase: str, chapters: List[Path]
+    ) -> Path:
+        """在内部阶段第一次执行前保存哈希；重试时保留最初快照。"""
+        work_dir = Path(self.path_resolver.state_dir) / "终稿重构"
+        snapshot_dir = work_dir / ".snapshots"
+        snapshot_dir.mkdir(parents=True, exist_ok=True)
+        path = snapshot_dir / f"{phase}.json"
+        if not path.exists():
+            path.write_text(
+                json.dumps(
+                    {
+                        "phase": phase,
+                        "chapters": self._chapter_hashes(chapters),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        return path
+
+    def _validate_revision_scope(
+        self, phase: str, chapters: List[Path],
+        target_names: List[str] = None, read_only: bool = False,
+    ) -> tuple[bool, str]:
+        """验证阶段没有越界改写，并确认写入阶段覆盖全部目标章节。"""
+        snapshot_path = (
+            Path(self.path_resolver.state_dir)
+            / "终稿重构" / ".snapshots" / f"{phase}.json"
+        )
+        if not snapshot_path.is_file():
+            return False, f"缺少步骤 19 阶段快照: {snapshot_path}"
+        try:
+            snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+            before = snapshot["chapters"]
+        except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
+            return False, f"步骤 19 阶段快照无效: {snapshot_path}: {exc}"
+
+        after = self._chapter_hashes(chapters)
+        if list(before) != list(after):
+            return False, f"{phase} 改变了章节文件集合"
+
+        changed = {
+            name for name, digest in after.items()
+            if before.get(name) != digest
+        }
+        if read_only:
+            if changed:
+                return False, (
+                    f"{phase} 是只读阶段，却修改了正文: "
+                    + "、".join(sorted(changed))
+                )
+            return True, ""
+
+        expected = set(target_names or [])
+        unexpected = changed - expected
+        if unexpected:
+            return False, (
+                f"{phase} 修改了批次外正文: "
+                + "、".join(sorted(unexpected))
+            )
+        missing = expected - changed
+        if missing:
+            return False, (
+                f"{phase} 未实际更新全部目标正文: "
+                + "、".join(sorted(missing))
+            )
         return True, ""
 
     @staticmethod
@@ -536,6 +630,45 @@ class WorkflowRunner:
         )
         return path
 
+    def _validate_final_revision_inventory(
+        self, chapters: List[Path]
+    ) -> tuple[bool, str]:
+        """确认 19e 验收期间正文和章节集合保持不变。"""
+        inventory_path = (
+            Path(self.path_resolver.state_dir) / "终稿重构" / "章节清单.json"
+        )
+        if not inventory_path.is_file():
+            return False, f"缺少终稿章节清单: {inventory_path}"
+        try:
+            inventory = json.loads(
+                inventory_path.read_text(encoding="utf-8")
+            )
+            records = inventory["chapters"]
+        except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
+            return False, f"终稿章节清单无效: {inventory_path}: {exc}"
+
+        expected = {
+            item.get("file"): item.get("current_sha256")
+            for item in records
+            if isinstance(item, dict)
+        }
+        current = self._chapter_hashes(chapters)
+        if (
+            inventory.get("chapter_count") != len(chapters)
+            or list(expected) != list(current)
+        ):
+            return False, "19e 验收期间章节文件集合发生变化"
+        changed = [
+            name for name, digest in current.items()
+            if expected.get(name) != digest
+        ]
+        if changed:
+            return False, (
+                "19e 是只读验收阶段，却修改了正文: "
+                + "、".join(changed)
+            )
+        return True, ""
+
     def run_final_revision_phase(self) -> bool:
         """把逻辑步骤 19 编排为可续跑的诊断、计划、重构、精修和验收。"""
         if self.dry_run:
@@ -578,6 +711,17 @@ class WorkflowRunner:
         batches = self._final_revision_batches(chapters, batch_size)
 
         progress = self.project_info.get("final_revision_progress")
+        if (
+            progress
+            and progress.get("contract_version")
+            != FINAL_REVISION_CONTRACT_VERSION
+        ):
+            warn("检测到旧版步骤 19 断点，将按新版校验契约重新诊断")
+            progress = None
+            self.project_info.update(
+                final_revision_complete=False,
+                final_revision_progress=None,
+            )
         if progress:
             if (
                 progress.get("chapter_names") != chapter_names
@@ -592,6 +736,7 @@ class WorkflowRunner:
                 "chapter_names": chapter_names,
                 "batch_size": batch_size,
                 "batch_count": len(batches),
+                "contract_version": FINAL_REVISION_CONTRACT_VERSION,
             }
             self.project_info.update(final_revision_progress=progress)
 
@@ -609,9 +754,21 @@ class WorkflowRunner:
             if match:
                 completed_index = int(match.group(1))
                 report_path = work_dir / f"{last_internal_phase}.md"
-                valid, _ = self._validate_revision_report(
-                    report_path, "诊断完成：是"
-                )
+                valid = False
+                if 1 <= completed_index <= len(batches):
+                    target_names = [
+                        path.name for path in batches[completed_index - 1]
+                    ]
+                    valid, _ = self._validate_revision_report(
+                        report_path,
+                        "诊断完成：是",
+                        expected_count=len(target_names),
+                        expected_names=target_names,
+                    )
+                    if valid:
+                        valid, _ = self._validate_revision_scope(
+                            last_internal_phase, chapters, read_only=True
+                        )
                 if valid and completed_index > int(progress.get("index", 0)):
                     progress.update(stage="diagnose", index=completed_index)
                     reconciled = True
@@ -622,6 +779,10 @@ class WorkflowRunner:
             valid, _ = self._validate_revision_report(
                 work_dir / "全书重构计划.md", "重构计划完成：是"
             )
+            if valid:
+                valid, _ = self._validate_revision_scope(
+                    "plan", chapters, read_only=True
+                )
             if valid:
                 progress.update(stage="structure", index=0)
                 reconciled = True
@@ -642,7 +803,19 @@ class WorkflowRunner:
                         work_dir / f"{last_internal_phase}.md",
                         marker,
                         expected_count=len(batches[completed_index - 1]),
+                        expected_names=[
+                            path.name for path in batches[completed_index - 1]
+                        ],
                     )
+                    if valid:
+                        valid, _ = self._validate_revision_scope(
+                            last_internal_phase,
+                            chapters,
+                            target_names=[
+                                path.name
+                                for path in batches[completed_index - 1]
+                            ],
+                        )
                     if valid and completed_index > int(progress.get("index", 0)):
                         progress.update(stage=stage_name, index=completed_index)
                         reconciled = True
@@ -692,6 +865,7 @@ class WorkflowRunner:
                 report_path = work_dir / f"{phase}.md"
                 if not clear_report(report_path):
                     return False
+                self._write_revision_snapshot(phase, chapters)
                 note(f"步骤 19a · 诊断批次 {batch_index + 1}/{len(batches)}")
                 if not self.run_step(
                     "19a",
@@ -703,7 +877,18 @@ class WorkflowRunner:
                 ):
                     return False
                 valid, reason = self._validate_revision_report(
-                    report_path, "诊断完成：是"
+                    report_path,
+                    "诊断完成：是",
+                    expected_count=len(batches[batch_index]),
+                    expected_names=[
+                        path.name for path in batches[batch_index]
+                    ],
+                )
+                if not valid:
+                    error(reason)
+                    return False
+                valid, reason = self._validate_revision_scope(
+                    phase, chapters, read_only=True
                 )
                 if not valid:
                     error(reason)
@@ -716,6 +901,7 @@ class WorkflowRunner:
             plan_path = work_dir / "全书重构计划.md"
             if not clear_report(plan_path):
                 return False
+            self._write_revision_snapshot("plan", chapters)
             note("步骤 19b · 汇总全书重构计划")
             if not self.run_step(
                 "19b", self.make_display_id("final_plan"), phase="plan"
@@ -723,6 +909,12 @@ class WorkflowRunner:
                 return False
             valid, reason = self._validate_revision_report(
                 plan_path, "重构计划完成：是"
+            )
+            if not valid:
+                error(reason)
+                return False
+            valid, reason = self._validate_revision_scope(
+                "plan", chapters, read_only=True
             )
             if not valid:
                 error(reason)
@@ -736,6 +928,7 @@ class WorkflowRunner:
                 report_path = work_dir / f"{phase}.md"
                 if not clear_report(report_path):
                     return False
+                self._write_revision_snapshot(phase, chapters)
                 note(f"步骤 19c · 结构重构批次 {batch_index + 1}/{len(batches)}")
                 if not self.run_step(
                     "19c",
@@ -750,6 +943,19 @@ class WorkflowRunner:
                     report_path,
                     "结构重构完成：是",
                     expected_count=len(batches[batch_index]),
+                    expected_names=[
+                        path.name for path in batches[batch_index]
+                    ],
+                )
+                if not valid:
+                    error(reason)
+                    return False
+                valid, reason = self._validate_revision_scope(
+                    phase,
+                    chapters,
+                    target_names=[
+                        path.name for path in batches[batch_index]
+                    ],
                 )
                 if not valid:
                     error(reason)
@@ -764,6 +970,7 @@ class WorkflowRunner:
                 report_path = work_dir / f"{phase}.md"
                 if not clear_report(report_path):
                     return False
+                self._write_revision_snapshot(phase, chapters)
                 note(f"步骤 19d · 文风精修批次 {batch_index + 1}/{len(batches)}")
                 if not self.run_step(
                     "19d",
@@ -778,6 +985,19 @@ class WorkflowRunner:
                     report_path,
                     "文风精修完成：是",
                     expected_count=len(batches[batch_index]),
+                    expected_names=[
+                        path.name for path in batches[batch_index]
+                    ],
+                )
+                if not valid:
+                    error(reason)
+                    return False
+                valid, reason = self._validate_revision_scope(
+                    phase,
+                    chapters,
+                    target_names=[
+                        path.name for path in batches[batch_index]
+                    ],
                 )
                 if not valid:
                     error(reason)
@@ -787,6 +1007,7 @@ class WorkflowRunner:
             stage, index = "final", 0
 
         if stage == "final":
+            self._write_revision_snapshot("final", chapters)
             self._write_final_revision_inventory(chapters)
             final_report = state_dir / FINAL_REVISION_REPORT
             if not clear_report(final_report):
@@ -820,13 +1041,48 @@ class WorkflowRunner:
         if not report_path.is_file():
             return False, f"缺少终稿重构报告: {report_path}"
         report = report_path.read_text(encoding="utf-8")
-        if FINAL_REVISION_MARKER not in report:
+        conclusion_match = re.search(
+            r"(?m)^验收结论[：:]\s*(通过|待修复)\s*$", report
+        )
+        if not conclusion_match or conclusion_match.group(1) != "通过":
+            return False, "终稿报告的验收结论不是“通过”"
+        unresolved = {}
+        for label in ("未解决结构性问题数", "未解决机械性问题数"):
+            match = re.search(
+                rf"(?m)^{label}[：:]\s*(\d+)\s*$", report
+            )
+            if not match:
+                return False, f"终稿报告缺少机器可读字段: {label}"
+            unresolved[label] = int(match.group(1))
+        if any(unresolved.values()):
+            return False, (
+                "终稿报告仍有未解决问题: "
+                + "，".join(f"{key}={value}" for key, value in unresolved.items())
+            )
+        if not re.search(
+            rf"(?m)^{re.escape(FINAL_REVISION_MARKER)}\s*$", report
+        ):
             return False, f"终稿报告缺少完成标记: {FINAL_REVISION_MARKER}"
 
         current = self._ordered_chapter_files(output_dir)
         backup = self._ordered_chapter_files(backup_dir)
         if [path.name for path in current] != [path.name for path in backup]:
             return False, "终稿重构改变了章节文件集合"
+
+        inventory_valid, inventory_reason = (
+            self._validate_final_revision_inventory(current)
+        )
+        if not inventory_valid:
+            return False, inventory_reason
+        final_snapshot = (
+            state_dir / "终稿重构" / ".snapshots" / "final.json"
+        )
+        if final_snapshot.is_file():
+            scope_valid, scope_reason = self._validate_revision_scope(
+                "final", current, read_only=True
+            )
+            if not scope_valid:
+                return False, scope_reason
 
         count_match = re.search(r"(?m)^处理章节数[：:]\s*(\d+)\s*$", report)
         if not count_match or int(count_match.group(1)) != len(current):
@@ -839,12 +1095,16 @@ class WorkflowRunner:
             if len(re.findall(r"(?m)^#\s+\S", content)) != 1:
                 return False, f"重构后章节一级标题数量异常: {chapter.name}"
 
-        changed = any(
-            current_path.read_bytes() != backup_path.read_bytes()
+        unchanged = [
+            current_path.name
             for current_path, backup_path in zip(current, backup)
-        )
-        if not changed:
-            return False, "终稿重构未修改任何正文文件"
+            if current_path.read_bytes() == backup_path.read_bytes()
+        ]
+        if unchanged:
+            return False, (
+                "终稿重构未实际改写全部正文: "
+                + "、".join(unchanged)
+            )
 
         work_dir = state_dir / "终稿重构"
         batch_count = len(
@@ -854,7 +1114,14 @@ class WorkflowRunner:
             (
                 work_dir / f"diagnose_{index:03d}.md",
                 "诊断完成：是",
-                None,
+                len(self._final_revision_batches(
+                    current, FINAL_REVISION_BATCH_SIZE
+                )[index - 1]),
+                [
+                    path.name for path in self._final_revision_batches(
+                        current, FINAL_REVISION_BATCH_SIZE
+                    )[index - 1]
+                ],
             )
             for index in range(1, batch_count + 1)
         ]
@@ -865,6 +1132,11 @@ class WorkflowRunner:
                 len(self._final_revision_batches(
                     current, FINAL_REVISION_BATCH_SIZE
                 )[index - 1]),
+                [
+                    path.name for path in self._final_revision_batches(
+                        current, FINAL_REVISION_BATCH_SIZE
+                    )[index - 1]
+                ],
             )
             for index in range(1, batch_count + 1)
         )
@@ -875,12 +1147,17 @@ class WorkflowRunner:
                 len(self._final_revision_batches(
                     current, FINAL_REVISION_BATCH_SIZE
                 )[index - 1]),
+                [
+                    path.name for path in self._final_revision_batches(
+                        current, FINAL_REVISION_BATCH_SIZE
+                    )[index - 1]
+                ],
             )
             for index in range(1, batch_count + 1)
         )
-        for path, marker, expected_count in required_reports:
+        for path, marker, expected_count, expected_names in required_reports:
             valid, reason = self._validate_revision_report(
-                path, marker, expected_count
+                path, marker, expected_count, expected_names
             )
             if not valid:
                 return False, reason
@@ -1709,6 +1986,16 @@ class WorkflowRunner:
             result = self.execute_step(step, prompt, display_id, session_uuid, resume=is_resume)
 
             cli_ok = result is not None and result.returncode == 0
+            if self.dry_run:
+                if not output_patterns:
+                    error(f"步骤 {step} 干运行失败：模板没有声明任何“输出路径”")
+                    return False
+                note(
+                    f"干运行 · 已解析 {len(output_patterns)} 个输出声明，"
+                    "未创建产物或写入步骤断点"
+                )
+                return cli_ok
+
             outputs_ok = False
             if cli_ok:
                 outputs_ok, validation_error = self._validate_step_outputs(

@@ -54,7 +54,7 @@ class TemplateContractTests(unittest.TestCase):
         creative = (RULES_ROOT / "01 创意方案生成.md").read_text(encoding="utf-8")
         macro = (RULES_ROOT / "05a 幕次框架.md").read_text(encoding="utf-8")
         skeleton = (RULES_ROOT / "05b 幕次核心骨架.md").read_text(encoding="utf-8")
-        self.assertIn("# 创意方案：[书名]", creative)
+        self.assertIn("# 创意方案：《书名》", creative)
         self.assertIn("## 开篇设想", creative)
         self.assertIn("## 参考作品", creative)
         self.assertIn("幕次总数：N幕", macro)
@@ -117,46 +117,79 @@ class TemplateContractTests(unittest.TestCase):
                 with self.subTest(step=step, phrase=phrase):
                     self.assertNotIn(phrase, content)
 
-    def test_creative_world_and_people_templates_center_lived_experience(self):
+    def test_creative_development_world_and_people_form_story_foundation(self):
         creative = (RULES_ROOT / "01 创意方案生成.md").read_text(encoding="utf-8")
+        development = (RULES_ROOT / "02 创意开发.md").read_text(encoding="utf-8")
         world = (RULES_ROOT / "03 世界观与设定生成.md").read_text(encoding="utf-8")
         people = (RULES_ROOT / "04 人物档案与人物关系.md").read_text(encoding="utf-8")
-        self.assertIn("关系阶段、生活变化、配角网络和多样场景", creative)
+        self.assertIn("供用户选择的创意种子", creative)
+        self.assertIn("## 待开发问题", creative)
+        self.assertIn("## 开发方向比较", development)
+        self.assertIn("## 核心故事命题", development)
+        self.assertIn("## 因果种子链", development)
+        self.assertIn("创意开发案.md", world)
         self.assertIn("人物每天如何生活", world)
         self.assertIn("现实身份权限", world)
-        self.assertIn("核心人物写得完整，配角按实际作用精简", people)
+        self.assertIn("核心人物写得完整，功能单一的配角按实际作用精简", people)
+        self.assertIn("external_goal", people)
+        self.assertIn("resources_and_access", people)
+        self.assertIn("goal_alignment_and_conflict", people)
         self.assertIn("短篇：6人、8组关系以内", people)
         self.assertIn("ease_and_interest", people)
         self.assertNotIn("ease_and_attraction", people)
         self.assertIn("UTF-8 无 BOM", people)
 
-    def test_planning_has_an_independent_review_step(self):
-        review = (RULES_ROOT / "05c 全书规划审校.md").read_text(encoding="utf-8")
-        self.assertIn("独立于前序规划会话", review)
-        self.assertIn("可整体更新", review)
-        self.assertIn("自动批准", review)
+    def test_planning_has_a_causal_integration_step(self):
+        integration = (RULES_ROOT / "05c 全书规划整合.md").read_text(encoding="utf-8")
+        self.assertIn("沿正向链路追踪", integration)
+        self.assertIn("沿反向链路追踪", integration)
+        self.assertIn("可整体更新", integration)
+        self.assertIn("核心故事模型.md", integration)
         self.assertIn("05c", STEP_FILES)
 
-    def test_chapter_generation_reads_prose_and_original_promise(self):
-        direction = (RULES_ROOT / "11 剧情生成方向指导.md").read_text(encoding="utf-8")
+    def test_creative_to_skeleton_has_explicit_derivation_layers(self):
+        development = (RULES_ROOT / "02 创意开发.md").read_text(encoding="utf-8")
+        model = (RULES_ROOT / "04a 核心故事模型.md").read_text(encoding="utf-8")
+        axis = (RULES_ROOT / "05 故事主轴.md").read_text(encoding="utf-8")
+        macro = (RULES_ROOT / "05a 幕次框架.md").read_text(encoding="utf-8")
+        skeleton = (RULES_ROOT / "05b 幕次核心骨架.md").read_text(encoding="utf-8")
+
+        self.assertIn("输出路径：{baseline}/创意开发案.md", development)
+        self.assertIn("读取：{baseline}/创意开发案.md", model)
+        self.assertIn("输出路径：{baseline}/核心故事模型.md", model)
+        self.assertIn("## 主故事发动机", model)
+        self.assertIn("## 主轴因果节点", model)
+        self.assertIn("读取：{baseline}/核心故事模型.md", axis)
+        self.assertIn("## 主轴事件因果链", axis)
+        self.assertIn("人物采取的行动", axis)
+        self.assertIn("对立力量的回应", axis)
+        self.assertIn("## 主轴节点分配", macro)
+        self.assertIn("## 本幕事件链总览", skeleton)
+        self.assertIn("### 具体事件链", skeleton)
+        self.assertIn("中心事件", skeleton)
+        self.assertIn("下一章原因", skeleton)
+
+    def test_chapter_generation_reads_prose_and_developed_promise(self):
+        direction = (RULES_ROOT / "11 章节状态对齐.md").read_text(encoding="utf-8")
         prose = (RULES_ROOT / "14 正文创作.md").read_text(encoding="utf-8")
         for content in (direction, prose):
             self.assertIn("正文v{round-1}.md", content)
-            self.assertIn("创意方案_{option_index}.md", content)
+            self.assertIn("创意开发案.md", content)
+            self.assertNotIn("创意方案_{option_index}.md", content)
         self.assertIn("状态v{round-1}.md", prose)
         self.assertNotIn("读取：{baseline}/幕次框架.md", prose)
         self.assertNotIn("读取：{baseline}/核心骨架_{act_num}.md", prose)
 
     def test_chapter_planning_receives_only_the_current_narrative_unit(self):
         for filename in (
-            "06 开篇剧情提取.md",
-            "07 开篇剧情梗概.md",
-            "11 剧情生成方向指导.md",
-            "12 剧情梗概设计.md",
+            "06 开篇章节定锚.md",
+            "07 开篇场景因果设计.md",
+            "11 章节状态对齐.md",
+            "12 场景因果设计.md",
         ):
             content = (RULES_ROOT / filename).read_text(encoding="utf-8")
             with self.subTest(filename=filename):
-                self.assertIn("## 当前叙事单元", content)
+                self.assertIn("## 当前章节规划包", content)
                 self.assertIn("{current_unit}", content)
                 self.assertNotIn(
                     "读取：{baseline}/核心骨架_{act_num}.md", content
@@ -197,6 +230,45 @@ class TemplateContractTests(unittest.TestCase):
             self.assertIn("叙事单元二：觉醒", future)
             self.assertIn("秘密力量首次觉醒", future)
 
+    def test_current_unit_extraction_exposes_only_current_chapter_slot(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            baseline = project_root / "00_baseline"
+            baseline.mkdir()
+            (baseline / "核心骨架_1.md").write_text(
+                "# 第1幕核心骨架\n\n"
+                "## 叙事单元一：第一次行动\n\n"
+                "预计章节：第2—3章\n\n"
+                "### 单元起点与目标\n"
+                "主角需要拿到账本。\n\n"
+                "### 具体事件链\n"
+                "第2章调查仓库，第3章潜入办公室取得账本。\n\n"
+                "### 人物与对立行动\n"
+                "守卫会根据异常调整巡逻。\n\n"
+                "### 章位分工\n"
+                "- 第2章｜中心事件：调查仓库；人物目标与方案：确认入口；"
+                "阻力或对立行动：守卫临时换岗；关键选择或转折：改走货梯；"
+                "持续性变化：得到门禁规律；下一章原因：决定夜间潜入；"
+                "正文预算：约3000字\n"
+                "- 第3章｜中心事件：潜入办公室；人物目标与方案：取得账本；"
+                "阻力或对立行动：主管提前返回；关键选择或转折：留下身份线索；"
+                "持续性变化：取得账本并暴露；下一章原因：对手开始追查；"
+                "正文预算：约3500字\n\n"
+                "### 通往下一单元的原因\n"
+                "对手根据身份线索开始追查。\n",
+                encoding="utf-8",
+            )
+            resolver = object.__new__(PathResolver)
+            resolver.project_root = project_root
+
+            current = resolver._extract_current_narrative_unit(1, 2)
+            self.assertIn("### 当前章位", current)
+            self.assertIn("中心事件：调查仓库", current)
+            self.assertIn("### 后续章位边界", current)
+            self.assertNotIn("中心事件：潜入办公室", current)
+            self.assertNotIn("第3章潜入办公室取得账本", current)
+            self.assertNotIn("对手根据身份线索开始追查", current)
+
     def test_step_18_uses_a_normal_state_artifact_instead_of_claude_autoload(self):
         context = (RULES_ROOT / "18 项目上下文.md").read_text(
             encoding="utf-8"
@@ -215,25 +287,92 @@ class TemplateContractTests(unittest.TestCase):
             self.assertIn("人物已有关系通过", prose)
             self.assertIn("动作、回答、期待或余味", prose)
 
-    def test_plot_step_is_an_independent_quality_gate(self):
-        plot = (RULES_ROOT / "12 剧情梗概设计.md").read_text(encoding="utf-8")
-        self.assertIn("作为独立的单章编辑", plot)
-        self.assertIn("同步校正", plot)
-        self.assertIn("自动批准", plot)
-        self.assertIn("可想象的空间和活动", plot)
+    def test_chapter_pipeline_has_single_owners(self):
+        direction = (RULES_ROOT / "11 章节状态对齐.md").read_text(
+            encoding="utf-8"
+        )
+        plot = (RULES_ROOT / "12 场景因果设计.md").read_text(encoding="utf-8")
+        guide = (RULES_ROOT / "13 正文实施指南.md").read_text(encoding="utf-8")
+        prose = (RULES_ROOT / "14 正文创作.md").read_text(encoding="utf-8")
 
-    def test_generation_review_and_writing_use_separate_sessions(self):
+        self.assertIn("章节执行合同", direction)
+        self.assertIn("计划章位", direction)
+        self.assertIn("实际进入状态", direction)
+        self.assertIn("对齐决策", direction)
+        self.assertIn("人物档案.json", direction)
+        self.assertIn("世界观.md", direction)
+
+        self.assertIn("场景因果设计", plot)
+        self.assertIn("不重新选择本章中心事件", plot)
+        self.assertIn("## 本章执行边界", plot)
+        self.assertIn("通往下一场的原因", plot)
+        self.assertNotIn("同步校正", plot)
+        self.assertNotIn("自动批准", plot)
+
+        self.assertIn("只提供表达实施方案，不承担剧情修订", guide)
+        self.assertNotIn("同步校正", guide)
+        self.assertNotIn("如修正了剧情", guide)
+        self.assertEqual(
+            1,
+            guide.count("输出路径："),
+        )
+
+        self.assertIn("剧情梗概是本章唯一事件合同", prose)
+        self.assertIn("世界观.md", prose)
+        self.assertIn("人物档案.json", prose)
+        self.assertIn("关系矩阵.json", prose)
+
+    def test_opening_pipeline_has_single_owners(self):
+        contract = (RULES_ROOT / "06 开篇章节定锚.md").read_text(
+            encoding="utf-8"
+        )
+        plot = (RULES_ROOT / "07 开篇场景因果设计.md").read_text(
+            encoding="utf-8"
+        )
+        guide = (RULES_ROOT / "08 开篇正文实施指南.md").read_text(
+            encoding="utf-8"
+        )
+        prose = (RULES_ROOT / "09 开篇正文创作.md").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("开篇执行合同", contract)
+        self.assertIn("核心故事模型.md", contract)
+        self.assertIn("## 计划章位", contract)
+        self.assertIn("## 读者进入时刻", contract)
+        self.assertIn("## 强制章末增量", contract)
+
+        self.assertIn("场景因果设计", plot)
+        self.assertIn("## 开篇执行边界", plot)
+        self.assertIn("## 第一段进入方式", plot)
+        self.assertIn("通往下一场的原因", plot)
+        self.assertNotIn("同步校正", plot)
+        self.assertNotIn("自动批准", plot)
+
+        self.assertIn("只提供表达实施方案，不承担剧情修订", guide)
+        self.assertNotIn("同步校正", guide)
+        self.assertNotIn("如修正了剧情", guide)
+        self.assertEqual(1, guide.count("输出路径："))
+
+        self.assertIn("第一章唯一事件合同", prose)
+        self.assertIn("世界观.md", prose)
+        self.assertIn("人物档案.json", prose)
+        self.assertIn("关系矩阵.json", prose)
+        self.assertNotIn("{current_unit}", prose)
+
+    def test_generation_scene_design_and_writing_use_separate_sessions(self):
         source = Path(run_workflow.__file__).read_text(encoding="utf-8")
         for marker in (
-            "creative_review",
-            "plan_review",
-            "opening_extract",
-            "opening_review",
-            "opening_write",
+            "creative_development",
+            "story_model",
+            "plan_integration",
+            "opening_contract",
+            "opening_scene",
+            "opening_guide",
             "opening_body",
             "opening_state",
             'round_{round_num}_direction',
-            'round_{round_num}_review',
+            'round_{round_num}_scene',
             'round_{round_num}_write',
             'round_{round_num}_body',
             'round_{round_num}_state',
@@ -326,7 +465,7 @@ class TemplateContractTests(unittest.TestCase):
         self.assertEqual("step", cursor.kind)
         self.assertEqual("19", cursor.step)
 
-    def test_resume_after_last_act_skeleton_runs_plan_review(self):
+    def test_resume_after_last_act_skeleton_runs_plan_integration(self):
         project_info = SimpleNamespace(
             last_step="05b",
             act_count=2,
@@ -341,7 +480,35 @@ class TemplateContractTests(unittest.TestCase):
         self.assertEqual("step", cursor.kind)
         self.assertEqual("05c", cursor.step)
 
-    def test_resume_after_plan_review_extracts_chapter_counts(self):
+    def test_resume_after_characters_builds_core_story_model(self):
+        project_info = SimpleNamespace(
+            last_step="04",
+            chapter_counts=[],
+            last_step_phase=None,
+            last_step_round=1,
+            current_round=1,
+            last_step_act=None,
+        )
+        runner = SimpleNamespace(project_info=project_info)
+        cursor = run_workflow.compute_resume_cursor(runner, option_count=3)
+        self.assertEqual("step", cursor.kind)
+        self.assertEqual("04a", cursor.step)
+
+    def test_resume_after_core_story_model_builds_story_axis(self):
+        project_info = SimpleNamespace(
+            last_step="04a",
+            chapter_counts=[],
+            last_step_phase=None,
+            last_step_round=1,
+            current_round=1,
+            last_step_act=None,
+        )
+        runner = SimpleNamespace(project_info=project_info)
+        cursor = run_workflow.compute_resume_cursor(runner, option_count=3)
+        self.assertEqual("step", cursor.kind)
+        self.assertEqual("05", cursor.step)
+
+    def test_resume_after_plan_integration_extracts_chapter_counts(self):
         project_info = SimpleNamespace(
             last_step="05c",
             chapter_counts=[],
@@ -412,17 +579,22 @@ class OutputArtifactValidationTests(unittest.TestCase):
     def _write_final_revision_batch_reports(state_dir, chapter_count):
         work_dir = state_dir / "终稿重构"
         work_dir.mkdir(exist_ok=True)
+        names = "、".join(
+            f"正文v{index}.md" for index in range(1, chapter_count + 1)
+        )
         (work_dir / "diagnose_001.md").write_text(
-            "# 终稿批次诊断\n\n诊断完成：是\n", encoding="utf-8"
+            "# 终稿批次诊断\n\n诊断完成：是\n\n"
+            f"处理章节数：{chapter_count}\n\n处理章节：{names}\n",
+            encoding="utf-8",
         )
         (work_dir / "structure_001.md").write_text(
             "# 结构重构批次报告\n\n结构重构完成：是\n\n"
-            f"处理章节数：{chapter_count}\n",
+            f"处理章节数：{chapter_count}\n\n处理章节：{names}\n",
             encoding="utf-8",
         )
         (work_dir / "style_001.md").write_text(
             "# 文风精修批次报告\n\n文风精修完成：是\n\n"
-            f"处理章节数：{chapter_count}\n",
+            f"处理章节数：{chapter_count}\n\n处理章节：{names}\n",
             encoding="utf-8",
         )
         (work_dir / "全书重构计划.md").write_text(
@@ -455,6 +627,38 @@ class OutputArtifactValidationTests(unittest.TestCase):
             invalid_json.write_bytes(b"not json")
             ok, reason = WorkflowRunner._validate_step_outputs([str(invalid_json)])
             self.assertTrue(ok, reason)
+
+    def test_dry_run_validates_output_declaration_without_creating_artifact(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target = Path(temp_dir) / "核心故事模型.md"
+            runner = object.__new__(WorkflowRunner)
+            runner.dry_run = True
+            runner.provider = "claude"
+            runner.round = 1
+            runner.option_index = 1
+            runner.ref_works = ""
+            runner.novel_size = "中篇"
+            runner.target_word_count = 300_000
+            runner._session_uuids = {}
+            runner._session_counter = 0
+            runner._session_number_map = {}
+            runner._current_act_num = None
+            runner.load_step_template = lambda step: "template"
+            runner.resolve_prompt = lambda *args, **kwargs: (
+                f"输出路径：{target.as_posix()}"
+            )
+            runner.compose_execution_prompt = lambda prompt: prompt
+            runner.execute_step = lambda *args, **kwargs: SimpleNamespace(
+                returncode=0
+            )
+            runner.project_info = SimpleNamespace(
+                mark_step_completed=lambda *args, **kwargs: self.fail(
+                    "dry run must not write a completion checkpoint"
+                )
+            )
+
+            self.assertTrue(runner.run_step("04a", "dry_story_model"))
+            self.assertFalse(target.exists())
 
     def test_final_revision_backup_and_validation(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -489,8 +693,17 @@ class OutputArtifactValidationTests(unittest.TestCase):
                 "# 第一章\n\n" + "重构后的正文。" * 30,
                 encoding="utf-8",
             )
+            (output_dir / "正文v2.md").write_text(
+                "# 第二章\n\n" + "重构后的第二章正文。" * 30,
+                encoding="utf-8",
+            )
+            runner._write_final_revision_inventory(
+                runner._ordered_chapter_files(output_dir)
+            )
             (state_dir / "终稿重构报告.md").write_text(
-                "# 全书终稿重构报告\n\n终稿重构完成：是\n\n处理章节数：2\n",
+                "# 全书终稿重构报告\n\n验收结论：通过\n\n"
+                "未解决结构性问题数：0\n\n未解决机械性问题数：0\n\n"
+                "终稿重构完成：是\n\n处理章节数：2\n",
                 encoding="utf-8",
             )
             self._write_final_revision_batch_reports(state_dir, 2)
@@ -515,13 +728,18 @@ class OutputArtifactValidationTests(unittest.TestCase):
             runner.project_info = SimpleNamespace(update=lambda **kwargs: True)
             ok, reason = runner._prepare_final_revision()
             self.assertTrue(ok, reason)
+            runner._write_final_revision_inventory(
+                runner._ordered_chapter_files(output_dir)
+            )
             (state_dir / "终稿重构报告.md").write_text(
-                "# 全书终稿重构报告\n\n终稿重构完成：是\n\n处理章节数：1\n",
+                "# 全书终稿重构报告\n\n验收结论：通过\n\n"
+                "未解决结构性问题数：0\n\n未解决机械性问题数：0\n\n"
+                "终稿重构完成：是\n\n处理章节数：1\n",
                 encoding="utf-8",
             )
             ok, reason = runner._validate_final_revision()
             self.assertFalse(ok)
-            self.assertIn("未修改任何正文", reason)
+            self.assertIn("未实际改写全部正文", reason)
 
     def test_final_revision_batches_use_neighbor_context(self):
         chapters = [Path(f"C:/novel/正文v{index}.md") for index in range(1, 18)]
@@ -533,6 +751,150 @@ class OutputArtifactValidationTests(unittest.TestCase):
         self.assertIn("正文v16.md", brief)
         self.assertIn("正文v8.md", brief)
         self.assertIn("正文v17.md", brief)
+
+    def test_final_revision_read_only_scope_rejects_prose_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "02_output"
+            state_dir = root / "03_state"
+            output_dir.mkdir()
+            (state_dir / "终稿重构").mkdir(parents=True)
+            chapter = output_dir / "正文v1.md"
+            chapter.write_text("# 第一章\n\n原文。", encoding="utf-8")
+
+            runner = object.__new__(WorkflowRunner)
+            runner.path_resolver = SimpleNamespace(
+                output_dir=output_dir,
+                state_dir=state_dir,
+            )
+            chapters = runner._ordered_chapter_files(output_dir)
+            runner._write_revision_snapshot("diagnose_001", chapters)
+            chapter.write_text("# 第一章\n\n被诊断阶段改写。", encoding="utf-8")
+
+            ok, reason = runner._validate_revision_scope(
+                "diagnose_001",
+                runner._ordered_chapter_files(output_dir),
+                read_only=True,
+            )
+            self.assertFalse(ok)
+            self.assertIn("只读阶段", reason)
+
+    def test_final_revision_write_scope_requires_all_and_only_targets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "02_output"
+            state_dir = root / "03_state"
+            output_dir.mkdir()
+            (state_dir / "终稿重构").mkdir(parents=True)
+            for index in range(1, 4):
+                (output_dir / f"正文v{index}.md").write_text(
+                    f"# 第{index}章\n\n原文。",
+                    encoding="utf-8",
+                )
+
+            runner = object.__new__(WorkflowRunner)
+            runner.path_resolver = SimpleNamespace(
+                output_dir=output_dir,
+                state_dir=state_dir,
+            )
+            chapters = runner._ordered_chapter_files(output_dir)
+            runner._write_revision_snapshot("structure_001", chapters)
+            (output_dir / "正文v1.md").write_text(
+                "# 第一章\n\n已修改。",
+                encoding="utf-8",
+            )
+            (output_dir / "正文v3.md").write_text(
+                "# 第三章\n\n越界修改。",
+                encoding="utf-8",
+            )
+
+            ok, reason = runner._validate_revision_scope(
+                "structure_001",
+                runner._ordered_chapter_files(output_dir),
+                target_names=["正文v1.md", "正文v2.md"],
+            )
+            self.assertFalse(ok)
+            self.assertIn("批次外正文", reason)
+
+            (output_dir / "正文v3.md").write_text(
+                "# 第3章\n\n原文。",
+                encoding="utf-8",
+            )
+            ok, reason = runner._validate_revision_scope(
+                "structure_001",
+                runner._ordered_chapter_files(output_dir),
+                target_names=["正文v1.md", "正文v2.md"],
+            )
+            self.assertFalse(ok)
+            self.assertIn("未实际更新全部目标正文", reason)
+
+    def test_final_revision_rejects_unresolved_acceptance_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "02_output"
+            state_dir = root / "03_state"
+            output_dir.mkdir()
+            state_dir.mkdir()
+            chapter = output_dir / "正文v1.md"
+            chapter.write_text(
+                "# 第一章\n\n" + "原始正文。" * 30,
+                encoding="utf-8",
+            )
+
+            runner = object.__new__(WorkflowRunner)
+            runner.path_resolver = SimpleNamespace(
+                output_dir=output_dir,
+                state_dir=state_dir,
+            )
+            runner.project_info = SimpleNamespace(update=lambda **kwargs: True)
+            ok, reason = runner._prepare_final_revision()
+            self.assertTrue(ok, reason)
+            chapter.write_text(
+                "# 第一章\n\n" + "重构正文。" * 30,
+                encoding="utf-8",
+            )
+            runner._write_final_revision_inventory([chapter])
+            (state_dir / "终稿重构报告.md").write_text(
+                "# 全书终稿重构报告\n\n验收结论：待修复\n\n"
+                "未解决结构性问题数：1\n\n未解决机械性问题数：0\n\n"
+                "终稿重构完成：是\n\n处理章节数：1\n",
+                encoding="utf-8",
+            )
+
+            ok, reason = runner._validate_final_revision()
+            self.assertFalse(ok)
+            self.assertIn("验收结论", reason)
+
+    def test_final_revision_inventory_detects_acceptance_edits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "02_output"
+            state_dir = root / "03_state"
+            backup_dir = output_dir / ".pre_step19_backup"
+            output_dir.mkdir()
+            backup_dir.mkdir()
+            (state_dir / "终稿重构").mkdir(parents=True)
+            chapter = output_dir / "正文v1.md"
+            chapter.write_text("# 第一章\n\n终稿。", encoding="utf-8")
+            (backup_dir / chapter.name).write_text(
+                "# 第一章\n\n原稿。",
+                encoding="utf-8",
+            )
+
+            runner = object.__new__(WorkflowRunner)
+            runner.path_resolver = SimpleNamespace(
+                output_dir=output_dir,
+                state_dir=state_dir,
+            )
+            runner._write_final_revision_inventory([chapter])
+            chapter.write_text(
+                "# 第一章\n\n验收阶段改写。",
+                encoding="utf-8",
+            )
+
+            ok, reason = runner._validate_final_revision_inventory([chapter])
+            self.assertFalse(ok)
+            self.assertIn("只读验收阶段", reason)
 
     def test_final_revision_orchestrator_runs_all_batches(self):
         class FakeProjectInfo:
@@ -578,8 +940,19 @@ class OutputArtifactValidationTests(unittest.TestCase):
                 phase = kwargs.get("phase")
                 work_dir = state_dir / "终稿重构"
                 if step == "19a":
+                    brief = kwargs["user_description"]
+                    target_block = brief.split(
+                        "目标章节（本轮完成诊断或修改）：", 1
+                    )[1].split("相邻上下文", 1)[0]
+                    names = [
+                        Path(line[2:]).name
+                        for line in target_block.splitlines()
+                        if line.startswith("- ")
+                    ]
                     (work_dir / f"{phase}.md").write_text(
-                        "# 终稿批次诊断\n\n诊断完成：是\n",
+                        "# 终稿批次诊断\n\n诊断完成：是\n\n"
+                        f"处理章节数：{len(names)}\n\n"
+                        f"处理章节：{'、'.join(names)}\n",
                         encoding="utf-8",
                     )
                 elif step == "19b":
@@ -594,25 +967,35 @@ class OutputArtifactValidationTests(unittest.TestCase):
                         "结构重构完成：是"
                         if step == "19c" else "文风精修完成：是"
                     )
+                    target_block = brief.split(
+                        "目标章节（本轮完成诊断或修改）：", 1
+                    )[1].split("相邻上下文", 1)[0]
+                    targets = [
+                        Path(line[2:])
+                        for line in target_block.splitlines()
+                        if line.startswith("- ")
+                    ]
                     (work_dir / f"{phase}.md").write_text(
-                        f"# 批次报告\n\n{marker}\n\n处理章节数：{count}\n",
+                        f"# 批次报告\n\n{marker}\n\n处理章节数：{count}\n\n"
+                        f"处理章节：{'、'.join(path.name for path in targets)}\n",
                         encoding="utf-8",
                     )
-                    if step == "19c":
-                        target_block = brief.split(
-                            "目标章节（本轮完成诊断或修改）：", 1
-                        )[1].split("相邻上下文", 1)[0]
-                        for line in target_block.splitlines():
-                            if line.startswith("- "):
-                                path = Path(line[2:])
-                                path.write_text(
-                                    path.read_text(encoding="utf-8")
-                                    + "\n\n重构新增的具体人物反应。",
-                                    encoding="utf-8",
-                                )
+                    suffix = (
+                        "\n\n重构新增的具体人物反应。"
+                        if step == "19c"
+                        else "\n\n文风精修后的具体现场表达。"
+                    )
+                    for path in targets:
+                        path.write_text(
+                            path.read_text(encoding="utf-8") + suffix,
+                            encoding="utf-8",
+                        )
                 elif step == "19e":
                     (state_dir / "终稿重构报告.md").write_text(
-                        "# 全书终稿重构报告\n\n终稿重构完成：是\n\n"
+                        "# 全书终稿重构报告\n\n验收结论：通过\n\n"
+                        "未解决结构性问题数：0\n\n"
+                        "未解决机械性问题数：0\n\n"
+                        "终稿重构完成：是\n\n"
                         "处理章节数：9\n",
                         encoding="utf-8",
                     )
@@ -657,7 +1040,11 @@ class OutputArtifactValidationTests(unittest.TestCase):
                 (output_dir / name).write_text(content, encoding="utf-8")
                 (backup_dir / name).write_text(content, encoding="utf-8")
             (work_dir / "diagnose_001.md").write_text(
-                "# 终稿批次诊断\n\n诊断完成：是\n",
+                "# 终稿批次诊断\n\n诊断完成：是\n\n"
+                "处理章节数：8\n\n"
+                "处理章节："
+                + "、".join(f"正文v{index}.md" for index in range(1, 9))
+                + "\n",
                 encoding="utf-8",
             )
 
@@ -678,10 +1065,17 @@ class OutputArtifactValidationTests(unittest.TestCase):
                         "chapter_names": chapter_names,
                         "batch_size": 8,
                         "batch_count": 2,
+                        "contract_version": (
+                            workflow_runner.FINAL_REVISION_CONTRACT_VERSION
+                        ),
                     },
                 }
             )
             runner.make_display_id = lambda name: name
+            runner._write_revision_snapshot(
+                "diagnose_001",
+                runner._ordered_chapter_files(output_dir),
+            )
             calls = []
 
             def stop_on_next_batch(step, display_id=None, **kwargs):

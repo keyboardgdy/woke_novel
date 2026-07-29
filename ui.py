@@ -578,7 +578,7 @@ def confirm(message: str, default: bool = True, allow_escape: bool = False) -> b
     if allow_escape and _supports_interactive_menu():
         while True:
             value = _input_with_escape(
-                f"  {I.ARROW} {message} {suffix} · Esc 返回主菜单: "
+                f"  {I.ARROW} {message} {suffix}: "
             ).strip().lower()
             if not value:
                 return default
@@ -615,7 +615,7 @@ def prompt(message: str, default: Optional[str] = None,
             if allow_escape and _supports_interactive_menu():
                 default_hint = f" ({default})" if show_default and default is not None else ""
                 value = _input_with_escape(
-                    f"  {I.ARROW} {message}{default_hint} · Esc 返回主菜单: ",
+                    f"  {I.ARROW} {message}{default_hint}: ",
                     default=default,
                 )
             else:
@@ -654,8 +654,7 @@ def prompt_multiline(message: str, default: Optional[str] = None,
             style=f"bold {C.PRIMARY}",
         )
         _console.print(
-            f"{indent()}逐行输入，输入空行完成；首行直接回车使用默认值"
-            + ("；Esc 返回主菜单。" if allow_escape else "。"),
+            f"{indent()}逐行输入，输入空行完成；首行直接回车使用默认值。",
             style=C.DIM,
         )
 
@@ -747,8 +746,6 @@ def _select_renderable(
         style = f"bold {C.PRIMARY}" if active else C.MUTED
         rows.add_row(Text(marker, style=style), Text(f"{i + 1}. {option}", style=style))
     hint = "  ↑/↓ 移动 · Enter 确认"
-    if allow_escape:
-        hint += " · Esc 返回主菜单"
     return Group(Text(""), title, rows, Text(hint, style=C.DIM))
 
 
@@ -928,7 +925,7 @@ def press_enter() -> None:
     """按回车继续；交互终端中也可按 Esc 返回主菜单。"""
     if _supports_interactive_menu():
         _console.print(
-            f"  {I.DASH * 2} 按回车继续 · Esc 返回主菜单",
+            f"  {I.DASH * 2} 按回车继续",
             style=C.DIM,
         )
         while True:
@@ -939,7 +936,7 @@ def press_enter() -> None:
                 raise MenuBack
 
     raw = Prompt.ask(
-        f"  {I.DASH * 2} 按回车继续（输入 esc 返回主菜单）",
+        f"  {I.DASH * 2} 按回车继续",
         default="",
         show_default=False,
         console=_console,

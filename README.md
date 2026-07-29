@@ -135,11 +135,12 @@ The full workflow is organized into these major phases:
 
 | Phase | Steps | Main outputs |
 | --- | --- | --- |
-| Idea generation | `01` x N, `02` | Creative options, selected title, reference works |
+| Idea development | `01` x N, `02` | Creative seeds, developed premise, selected title, reference works |
 | World and characters | `03`, `04` | Worldbuilding document, character JSON files, relationship matrix |
-| Main arc | `05`, `05a`, `05b`, `05c`, `18` | Story arc, act framework, act skeletons, independent quality review, project-level context |
-| Opening | `06` to `10` | Opening plot, guide, prose draft, state document |
-| Chapter loop | `11` to `16` | Plot direction, synopsis, writing guide, prose, state, compact summary |
+| Core story model | `04a` | Goal, opposition, stakes, story engine, escalation, causal nodes, ending choice |
+| Main arc | `05`, `05a`, `05b`, `05c`, `18` | Causal story arc, act mapping, concrete act skeletons, cross-layer integration, project-level context |
+| Opening | `06` to `10` | Opening contract, causal scene plan, prose implementation guide, prose draft, state document |
+| Chapter loop | `11` to `16` | Chapter alignment contract, causal scene plan, prose implementation guide, prose, state, compact summary |
 | Act ending | `17`, `18` | Act summary and refreshed project context |
 | Final revision | `19` orchestrating `19a`–`19e` | Eight-chapter batches for diagnosis, structural rewrite, prose polish, and final acceptance |
 

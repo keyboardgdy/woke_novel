@@ -29,7 +29,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### 关键不变量
 
 - **同一 `display_id` 永远落到同一个 Claude session**：`WorkflowRunner._session_uuids` 首次分配 UUID 并 `--session-id` 起新会话；后续命中即 `--resume` 续聊。`run_step()` 末尾才把 `display_id` 写进 map，因此**单次 `run_step()` 调用内复用同一 `display_id` 才会续 session**，跨调用才算"新"步骤。
-- **`--dry` 模式**下完全不调 `claude`，每步返回伪造的 `DryResult`，并走 `ProjectInfo`/`_dry_default_*` 占位分支，便于在没有 Claude 的环境跑通流程。
+- **`--dry` 模式**下完全不调外部 CLI；步骤验证模板加载、变量解析与输出声明后返回成功，不创建创作产物或写入步骤断点。幕数、章节数等编排计算使用 `_dry_default_*`。
 - **`ProjectInfo`**（`project_info.py:12`）持久化在 `projects/<name>/.project_info.json`，是 `continue` 续跑的断点依据：`last_step`、`current_round`、`selected_option`、`ref_works`、`act_count`、`chapter_counts`、`total_chapters`、`novel_name`。`continue` 模式只覆盖循环段（`11-17`）和非循环段的单步重跑，不重做已完成的世界观/主轴。
 - **状态摘要保持双栏目语义**：`# 故事梗概` 只保存该轮内容，供 `extract_summary_from_state()` 提取并追加；独立的 `03_state/故事总梗概.md` 经步骤 16/17 精简后，由 `sync_summary_to_state()` 回写状态文档的 `# 故事总梗概` 专用栏目，二者不得互相覆盖。后端严格匹配这两个标题，不兼容旧标题。
 
@@ -39,11 +39,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 | 会话 | 步骤 | display_id 模式 | 备注 |
 | --- | --- | --- | --- |
-| 1 创意 | 01（×option_count 循环）→ 02独立审校 | `novel_<proj>_creative_option` / `_creative_review` | 02整体修订选中方案；随后抽书名、改名并提取参考作品 |
+| 1 创意 | 01（×option_count 循环）→ 02开发 | `novel_<proj>_creative_option` / `_creative_development` | 01生成供选择的种子；02比较发展方向并输出`创意开发案.md`；随后抽书名、改名并提取参考作品 |
 | 2 世界/人物 | 03 → 04 | `novel_<proj>_world` | |
-| 3 主轴 | 05 → 05a → 05b（每幕一次）→ 05c独立审校 → 18（`post_05b`） | `novel_<proj>_arc` / `novel_<proj>_plan_review` | 05c在正文前整体修正题材漂移、重复机制与非小说化规划；审校后再提取章节数并生成项目说明 |
-| 4 开篇 | 06提取 → 07独立审校 → 08 → 09 → 10写作 | `_opening_extract` / `_opening_review` / `_opening_write` | 审校与写作不继承提取会话偏见；10之后初始化累计梗概 |
-| 创作循环 | 11方向 → 12独立审校 → 13 → 14 → 15 → 16写作 | `_round_<n>_direction` / `_review` / `_write` | 审校可重写方向，写作会话只读取审校后的文件，不继承方向会话偏见 |
+| 3 故事模型 | 04a | `novel_<proj>_story_model` | 把创意开发案、世界和人物连接为目标—对立—筹码—发动机—因果节点—终局 |
+| 4 主轴 | 05 → 05a → 05b（每幕一次）→ 05c因果整合 → 18（`post_05b`） | `novel_<proj>_arc` / `novel_<proj>_plan_integration` | 05展开重大事件因果链，05a映射到幕，05b落实具体章位，05c正反向对齐 |
+| 5 开篇 | 06章节定锚 → 07场景因果设计 → 08表达实施 → 09正文 → 10状态 | `_opening_contract` / `_opening_scene` / `_opening_guide` / `_opening_body` / `_opening_state` | 每层使用文件化唯一合同与独立会话；10之后初始化累计梗概 |
+| 创作循环 | 11章位对齐 → 12场景因果设计 → 13表达实施 → 14正文 → 15状态 → 16梗概 | `_round_<n>_direction` / `_scene` / `_write` | 11只决定章节合同，12拥有场景设计职责，13只读剧情并设计表达，14执行唯一剧情合同 |
 | 幕末 | 17，随后 18（`post_17`） | `novel_<proj>_act_<n>` | act 循环结束后跑一次；17 后把精简结果回写末轮状态的专用栏目，再刷新 `03_state/项目上下文.md` |
 | 全书终稿 | 19 编排 19a—19e（仅最后一幕后） | `_final_diagnose_*` / `_final_structure_*` / `_final_style_*` / `_final_acceptance` | 每8章一批：诊断→全书计划→结构重构→文风精修→验收；每批独立会话并可续跑 |
 
@@ -73,7 +74,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```
 projects/<name>/
 ├── .project_info.json   # 进度断点 + 元数据（ProjectInfo 读写）
-├── 00_baseline/         # 创意方案_{n}.md、文风建议.md、世界观.md、故事主轴.md、幕次框架.md、核心骨架_{n}.md
+├── 00_baseline/         # 创意方案_{n}.md、创意开发案.md、世界观.md、核心故事模型.md、故事主轴.md、幕次框架.md、核心骨架_{n}.md
 ├── 01_plots/            # 剧情v{n}.md（开篇的 06/07 也写这里，文件叫 剧情方向v{round}.md）
 ├── 02_guides/           # 写作指南v{n}.md
 ├── 02_output/           # 正文v{n}.md、.pre_step19_backup/ 原稿备份

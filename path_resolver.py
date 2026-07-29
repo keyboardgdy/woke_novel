@@ -18,21 +18,22 @@ RULES_ROOT = Path(__file__).parent / "steps"
 # 步骤到文件的映射
 STEP_FILE_MAP = {
     "01": "01 创意方案生成.md",
-    "02": "02 创意方案补充.md",
+    "02": "02 创意开发.md",
     "03": "03 世界观与设定生成.md",
     "04": "04 人物档案与人物关系.md",
+    "04a": "04a 核心故事模型.md",
     "05": "05 故事主轴.md",
     "05a": "05a 幕次框架.md",
     "05b": "05b 幕次核心骨架.md",
-    "05c": "05c 全书规划审校.md",
-    "06": "06 开篇剧情提取.md",
-    "07": "07 开篇剧情梗概.md",
-    "08": "08 开篇写作指南.md",
+    "05c": "05c 全书规划整合.md",
+    "06": "06 开篇章节定锚.md",
+    "07": "07 开篇场景因果设计.md",
+    "08": "08 开篇正文实施指南.md",
     "09": "09 开篇正文创作.md",
     "10": "10 状态文档.md",
-    "11": "11 剧情生成方向指导.md",
-    "12": "12 剧情梗概设计.md",
-    "13": "13 写作指南.md",
+    "11": "11 章节状态对齐.md",
+    "12": "12 场景因果设计.md",
+    "13": "13 正文实施指南.md",
     "14": "14 正文创作.md",
     "15": "15 状态文档.md",
     "16": "16 故事梗概精简.md",
@@ -122,14 +123,53 @@ class PathResolver:
                         "或自然转场。下一单元事件从下一章开始正面发生。"
                     )
 
+            chapter_heading = re.search(
+                r"(?m)^### 章位分工\s*$", section
+            )
+            chapter_rows = list(re.finditer(
+                r"(?m)^-\s*第\s*(\d+)\s*章\s*[｜|:：].*$",
+                section,
+            ))
+            current_row = next(
+                (
+                    row.group(0).strip()
+                    for row in chapter_rows
+                    if int(row.group(1)) == round_num
+                ),
+                "",
+            )
+            if chapter_heading and current_row:
+                unit_context = section[:chapter_heading.start()].rstrip()
+                unit_context = re.sub(
+                    r"(?ms)^### 具体事件链\s*$.*?(?=^### |\Z)",
+                    (
+                        "### 单元因果范围\n"
+                        "[单元完整事件顺序保留在核心骨架中；"
+                        "当前章只执行下方当前章位。]"
+                    ),
+                    unit_context,
+                ).rstrip()
+                section = (
+                    unit_context
+                    + "\n\n### 当前章位\n"
+                    + current_row
+                )
+                if round_num < end_chapter:
+                    section += (
+                        "\n\n### 后续章位边界\n"
+                        f"第{round_num + 1}—{end_chapter}章的中心事件、"
+                        "首次发现、关键选择、关系转折和单元收束保持未来状态。"
+                    )
+
             return (
                 f"当前章：第{round_num}章\n"
                 f"当前单元章节区间：第{start_chapter}—{end_chapter}章\n"
                 f"当前单元进度：第{round_num - start_chapter + 1}/"
                 f"{end_chapter - start_chapter + 1}章\n\n"
                 "执行边界：\n"
-                "- 当前章的主事件、首次揭示和关键兑现严格取自下列当前单元。\n"
+                "- 当前章的主事件、首次揭示和关键兑现严格取自下列当前章位。\n"
                 "- 后续叙事单元的关键事件保持未来状态，只承担远期因果约束。\n"
+                "- 同一单元的后续章位只作为保留边界，不向当前章提供具体事件。\n"
                 "- 正文已经完成的事件保持完成态，本章承接其后果、关系余波、"
                 "新增阻力或自然下一步。\n"
                 "- 单元出口只在本区间最后一章形成征兆、决定或转场接口。\n\n"

@@ -132,6 +132,8 @@ def compute_resume_cursor(runner, option_count: int) -> WorkflowCursor | None:
     if last_step == "03":
         return _step_cursor("04")
     if last_step == "04":
+        return _step_cursor("04a")
+    if last_step == "04a":
         return _step_cursor("05")
     if last_step == "05":
         return _step_cursor("05a")
@@ -301,20 +303,26 @@ def run_workflow_from_cursor(runner, cursor: WorkflowCursor = None, option_count
 
     _run_or_exit(
         executor.run_step(
-            "02", runner.make_display_id("creative_review"), option_index=chosen
+            "02", runner.make_display_id("creative_development"), option_index=chosen
         ),
-        "创意方案补充失败",
+        "创意开发失败",
     )
     _run_or_exit(
         executor.run_unit(WorkflowCursor("finalize_creative"), lambda: (_finalize_creative_selection(runner, chosen) or True)),
         "创意方案信息提取失败",
     )
 
-    print_section("会话 2 · 世界观与设定", color=C.PRIMARY)
+    print_section("会话 2 · 创意落地基础", color=C.PRIMARY)
     for step in ["03", "04"]:
         _run_or_exit(executor.run_step(step, runner.make_display_id("world")), f"步骤 {step} 失败")
 
-    print_section("会话 3 · 故事主轴", color=C.PRIMARY)
+    print_section("会话 3 · 核心故事模型", color=C.PRIMARY)
+    _run_or_exit(
+        executor.run_step("04a", runner.make_display_id("story_model")),
+        "步骤 04a 核心故事模型失败",
+    )
+
+    print_section("会话 4 · 故事主轴与核心骨架", color=C.PRIMARY)
     for step in ["05", "05a"]:
         _run_or_exit(executor.run_step(step, act_display_id), f"步骤 {step} 失败")
 
@@ -345,10 +353,10 @@ def run_workflow_from_cursor(runner, cursor: WorkflowCursor = None, option_count
             f"步骤 05b (幕次{act_num}) 失败",
         )
 
-    print_section("步骤 05c · 全书规划独立审校", color=C.ACCENT)
+    print_section("步骤 05c · 全书规划因果整合", color=C.ACCENT)
     _run_or_exit(
-        executor.run_step("05c", runner.make_display_id("plan_review")),
-        "步骤 05c 全书规划审校失败",
+        executor.run_step("05c", runner.make_display_id("plan_integration")),
+        "步骤 05c 全书规划整合失败",
     )
 
     def extract_chapter_counts() -> bool:
@@ -372,7 +380,7 @@ def run_workflow_from_cursor(runner, cursor: WorkflowCursor = None, option_count
     ):
         warn("步骤 18 post_05b 失败，不影响后续流程")
 
-    print_section("会话 4 · 开篇创作", color=C.PRIMARY)
+    print_section("会话 5 · 开篇创作", color=C.PRIMARY)
     choice = _confirm_open_session()
     if choice == "n":
         info("已暂停。重新运行可使用 'continue' 命令从断点继续。")
@@ -381,27 +389,18 @@ def run_workflow_from_cursor(runner, cursor: WorkflowCursor = None, option_count
         info("用户主动退出。")
         sys.exit(0)
 
-    opening_extract_id = runner.make_display_id("opening_extract")
-    opening_review_id = runner.make_display_id("opening_review")
-    opening_write_id = runner.make_display_id("opening_write")
-    # Codex resume 会把同一线程此前的工具读取和生成历史反复带入后续步骤。
-    # 08/09/10 的模板均以落盘文件作为完整输入，因此 Codex 使用独立线程；
-    # 其他后端保留原来的连续写作会话行为。
-    opening_body_id = (
-        runner.make_display_id("opening_body")
-        if runner.provider == "codex" else opening_write_id
-    )
-    opening_state_id = (
-        runner.make_display_id("opening_state")
-        if runner.provider == "codex" else opening_write_id
-    )
+    opening_contract_id = runner.make_display_id("opening_contract")
+    opening_scene_id = runner.make_display_id("opening_scene")
+    opening_guide_id = runner.make_display_id("opening_guide")
+    opening_body_id = runner.make_display_id("opening_body")
+    opening_state_id = runner.make_display_id("opening_state")
     for step in OPENING_STEPS:
         if step == "06":
-            step_display_id = opening_extract_id
+            step_display_id = opening_contract_id
         elif step == "07":
-            step_display_id = opening_review_id
+            step_display_id = opening_scene_id
         elif step == "08":
-            step_display_id = opening_write_id
+            step_display_id = opening_guide_id
         elif step == "09":
             step_display_id = opening_body_id
         else:
@@ -445,7 +444,7 @@ def run_workflow_from_cursor(runner, cursor: WorkflowCursor = None, option_count
                 color=C.ACCENT,
             )
             direction_session_name = runner.make_display_id(f"round_{round_num}_direction")
-            review_session_name = runner.make_display_id(f"round_{round_num}_review")
+            scene_session_name = runner.make_display_id(f"round_{round_num}_scene")
             writing_session_name = runner.make_display_id(f"round_{round_num}_write")
             body_session_name = (
                 runner.make_display_id(f"round_{round_num}_body")
@@ -463,7 +462,7 @@ def run_workflow_from_cursor(runner, cursor: WorkflowCursor = None, option_count
                 if step == "11":
                     step_display_id = direction_session_name
                 elif step == "12":
-                    step_display_id = review_session_name
+                    step_display_id = scene_session_name
                 elif step == "13":
                     step_display_id = writing_session_name
                 elif step == "14":

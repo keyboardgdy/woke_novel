@@ -315,8 +315,8 @@ def single_step_mode() -> None:
             allow_escape=True,
         )
         success(f"已选择方案 {chosen + 1}")
-        if not runner.run_step("02", runner.make_display_id(f"creative_option_{chosen+1}"), option_index=chosen+1):
-            error("创意方案补充失败")
+        if not runner.run_step("02", runner.make_display_id(f"creative_development_{chosen+1}"), option_index=chosen+1):
+            error("创意开发失败")
     else:
         display_id = runner.make_display_id(step)
         runner.run_step(step, display_id)
@@ -490,10 +490,10 @@ def view_steps_list() -> None:
     print_banner("步骤列表", subtitle="step 编号 → 中文名")
     print_steps_table(list(STEP_NAMES.items()), title="完整步骤")
     print_kv([
-        ("01-02",   "创意方案（生成 + 补充）"),
-        ("03-04",   "世界观 + 人物"),
-        ("05+05a+05b+05c", "主轴 + 幕次框架 + 核心骨架 + 独立审校"),
-        ("06-10",   "开篇（剧情→梗概→指南→正文→状态）"),
+        ("01-02",   "创意种子 + 创意开发"),
+        ("03-04a",  "世界观 + 人物 + 核心故事模型"),
+        ("05+05a+05b+05c", "因果主轴 + 幕次 + 核心骨架 + 全书整合"),
+        ("06-10",   "开篇（定锚→场景→实施→正文→状态）"),
         ("11-16",   "每轮创作循环"),
         ("17",      "幕次末精简"),
         ("18",      "项目上下文快照"),

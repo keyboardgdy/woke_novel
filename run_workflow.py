@@ -21,6 +21,7 @@ from cli import (
     ask_genre, ask_novel_size, ask_project_name, ask_user_description, size_to_word_count,
 )
 from workflow_runner import STEP_NAMES, WorkflowRunner
+from narrative_contract import ReaderDesireInterview
 
 
 # ---------------------------------------------------------------------------
@@ -113,6 +114,22 @@ def _infer_next_05b_act(runner) -> int | None:
 
 def compute_resume_cursor(runner, option_count: int) -> WorkflowCursor | None:
     info_obj = runner.project_info
+
+    # 欲望契约是所有创作步骤的前置条件。旧项目首次续跑时会在这里迁移，
+    # 并从创意方案重新构建，不能沿用未经作者裁决的主轴。
+    if hasattr(runner, "ensure_narrative_contract"):
+        contract = runner.ensure_narrative_contract()
+        if not contract.is_locked:
+            return WorkflowCursor("reader_desire_interview")
+        # 旧项目完成访谈后需要从 01 重建；一旦新一轮 01 已经开始，
+        # 正常断点逻辑负责继续下一个方案或进入选择，避免暂停选择后反复重跑。
+        if contract.rewrite_from == "01" and info_obj.last_step != "01":
+            return _step_cursor("01", option_index=1)
+        # 新项目可能在锁定最后一项后、步骤 01 开始前被中断。此时没有
+        # last_step，但契约本身就是可靠断点，应从第一个创意方案继续。
+        if info_obj.last_step is None:
+            return _step_cursor("01", option_index=1)
+
     last_step = info_obj.last_step
     if last_step is None:
         return None
@@ -260,6 +277,8 @@ def _finalize_creative_selection(runner, chosen: int, novel_name: str = None) ->
     runner.project_info.select_option(
         option_num=chosen, novel_name=novel_name, ref_works=ref_works,
     )
+    seed_path = runner.path_resolver.baseline_dir / f"创意方案_{chosen}.md"
+    runner.narrative_contract().set_selected_seed(chosen, seed_path)
 
 
 def _run_or_exit(ok: bool, message: str) -> None:
@@ -272,6 +291,16 @@ def run_workflow_from_cursor(runner, cursor: WorkflowCursor = None, option_count
                              user_description: str = "") -> None:
     executor = WorkflowExecutor(runner, cursor)
     runner.project_info.update(option_count=option_count)
+    contract = runner.ensure_narrative_contract(user_description)
+
+    def complete_reader_desire_contract() -> bool:
+        return ReaderDesireInterview(runner, contract).run()
+
+    interview_unit = WorkflowCursor("reader_desire_interview")
+    if not executor.run_unit(interview_unit, complete_reader_desire_contract):
+        info("流程停在作者欲望访谈；未锁定前不会生成创意或规划。")
+        sys.exit(0)
+
     creative_display_id = runner.make_display_id("creative_option")
     act_display_id = runner.make_display_id("arc")
 
@@ -296,6 +325,9 @@ def run_workflow_from_cursor(runner, cursor: WorkflowCursor = None, option_count
         chosen = select_creative(runner, option_count)
         success(f"已选择方案 {chosen}")
         runner.option_index = chosen
+        seed_path = runner.path_resolver.baseline_dir / f"创意方案_{chosen}.md"
+        runner.narrative_contract().set_selected_seed(chosen, seed_path)
+        runner.narrative_contract().clear_rewrite_marker()
         return True
 
     _run_or_exit(executor.run_unit(WorkflowCursor("choose_creative"), choose_creative), "创意方案选择失败")
@@ -583,6 +615,11 @@ def main() -> None:
 
         runner = WorkflowRunner(args.project_name, args.genre, dry_run=args.dry,
                                 max_retries=args.max_retries, provider=args.provider)
+        if not args.dry:
+            contract = runner.ensure_narrative_contract()
+            if not ReaderDesireInterview(runner, contract).run():
+                error("作者欲望契约未完成，单步执行已暂停")
+                sys.exit(1)
         display_id = runner.make_display_id(args.step)
         ok = runner.run_step(args.step, display_id, act_num=args.act_num)
         sys.exit(0 if ok else 1)
@@ -611,6 +648,11 @@ def main() -> None:
 
         runner = WorkflowRunner(args.project_name, args.genre, dry_run=args.dry,
                                 max_retries=args.max_retries, provider=args.provider)
+        if not args.dry:
+            contract = runner.ensure_narrative_contract()
+            if not ReaderDesireInterview(runner, contract).run():
+                error("作者欲望契约未完成，会话执行已暂停")
+                sys.exit(1)
         ok = runner.run_session_block(block_name, steps, act_num=args.act_num)
         sys.exit(0 if ok else 1)
 
@@ -618,21 +660,28 @@ def main() -> None:
         import argparse
         parser = argparse.ArgumentParser()
         parser.add_argument("--genre", default=None, help="小说题材（省略则交互询问）")
+        parser.add_argument("--user-description", default=None,
+                            help="作者对小说的原始想法（省略则交互询问）")
         parser.add_argument("--novel-size", default=None,
                             help="小说规模（短篇/中篇/长篇/超长篇，省略则交互询问）")
         args = parser.parse_args(sys.argv[2:])
 
         genre = args.genre or ask_genre()
         project_name = ask_project_name()
+        user_description = args.user_description or ask_user_description()
         novel_size = args.novel_size or ask_novel_size()
         target_word_count = size_to_word_count(novel_size)
 
         runner = WorkflowRunner(project_name, genre,
-                                novel_size=novel_size, target_word_count=target_word_count)
+                                novel_size=novel_size,
+                                target_word_count=target_word_count,
+                                user_description=user_description)
+        runner.ensure_narrative_contract(user_description)
         print_panel("项目初始化完成", "", color=C.SUCCESS, icon=I.OK)
         print_kv([
             ("项目",   runner.project_name),
             ("题材",   runner.genre),
+            ("作者原始描述", user_description or "待访谈补充"),
             ("规模",   f"{novel_size}（约 {target_word_count // 10_000} 万字）"),
             ("项目目录", str(runner.path_resolver.project_root)),
         ])
@@ -664,7 +713,8 @@ def main() -> None:
         runner = WorkflowRunner(project_name, genre, dry_run=args.dry,
                                 max_retries=args.max_retries,
                                 novel_size=novel_size, target_word_count=target_word_count,
-                                provider=args.provider)
+                                provider=args.provider,
+                                user_description=user_description)
 
         print_banner(
             f"项目：{runner.project_name}",
@@ -698,6 +748,7 @@ def main() -> None:
         runner = WorkflowRunner(project_name, dry_run=args.dry,
                                 max_retries=args.max_retries, provider=args.provider)
 
+        contract = runner.ensure_narrative_contract()
         last_step = runner.project_info.last_step
         current_round = runner.project_info.current_round
         last_phase = runner.project_info.last_step_phase
@@ -706,10 +757,6 @@ def main() -> None:
             f"继续执行：{runner.project_name}",
             subtitle=f"当前轮次 R{current_round} · 后端 {runner.provider} · 上次中断 步骤 {last_step or '无'}",
         )
-
-        if last_step is None:
-            error("没有找到中断点，请使用 'loop' 命令从头开始")
-            sys.exit(1)
 
         if runner.project_info.selected_option:
             runner.option_index = runner.project_info.selected_option
@@ -756,33 +803,39 @@ def main() -> None:
 # ---------------------------------------------------------------------------
 # 标题格式：`# 创意方案：<name>`，冒号兼容全/半角
 _CREATIVE_TITLE_RE = re.compile(r"^#\s*创意方案[：:]\s*(.+?)\s*$", re.MULTILINE)
-# 开篇段定位：`## 开篇设想` 段头
-_CREATIVE_OPENING_HEAD = re.compile(r"##\s*开篇设想\s*\n")
-# 段尾边界：下一个二级标题（不撞空段，整段保留）
-_CREATIVE_OPENING_END = re.compile(r"\n##\s")
-
-
 def _extract_creative_meta(text: str) -> tuple[str, str]:
-    """从单个创意方案 Markdown 抽出 (方案名, 完整开篇设想)。
+    """抽出方案名与真正影响选择的完整预览。
 
-    取 `## 开篇设想` 之后到下一个 `##` 二级标题之间的全部内容（不再被
-    空段截断），完整呈现整段开篇设想；段落内的换行交给 rich Panel 在
-    宽度内自动折行。任一字段抽不到时返回空串，由 UI 层兜底为占位文字。
+    旧版只展示开篇，用户看不到隐藏在后文的主轴、结局和价值取舍，容易把
+    “喜欢这个开场”误记成“批准整套故事”。新版同时展示欲望映射、核心
+    钩子、反复活动、终局兑现与反背叛边界。
     """
     title_match = _CREATIVE_TITLE_RE.search(text)
     title = title_match.group(1).strip() if title_match else ""
 
-    head_match = _CREATIVE_OPENING_HEAD.search(text)
-    if not head_match:
-        return title, ""
-    after = text[head_match.end():]
-    end_match = _CREATIVE_OPENING_END.search(after)
-    opening = after if not end_match else after[:end_match.start()]
-    return title, opening.strip()
+    def section(name: str) -> str:
+        match = re.search(
+            rf"(?ms)^##\s*{re.escape(name)}\s*$\s*(.*?)(?=^##\s|\Z)",
+            text,
+        )
+        return match.group(1).strip() if match else ""
+
+    fields = (
+        ("作者欲望映射", section("作者欲望映射")),
+        ("核心钩子", section("核心钩子")),
+        ("反复故事活动", section("反复故事活动")),
+        ("终局兑现", section("终局兑现")),
+        ("反背叛边界", section("反背叛边界")),
+        ("开篇设想", section("开篇设想")),
+    )
+    preview = "\n\n".join(
+        f"【{label}】\n{value}" for label, value in fields if value
+    )
+    return title, preview
 
 
 def _read_creative_card(path: Path) -> tuple[str, str]:
-    """读单个 `创意方案_{n}.md`，返回 (方案名, 开篇缩略)。
+    """读单个 `创意方案_{n}.md`，返回 (方案名, 决策预览)。
 
     缺失 / 编码异常时返回空串，让 UI 显示占位而不是抛错。
     """
@@ -798,18 +851,23 @@ def _read_creative_card(path: Path) -> tuple[str, str]:
 def select_creative(runner, n: int) -> int:
     """创意方案选择。
 
-    先把 `00_baseline/创意方案_{1..n}.md` 的方案名 + 开篇设想渲染成一摞
-    预览卡片（`ui.print_creative_cards`），再调用 `select` 拿编号。
+    先展示足以判断故事方向的完整卡片，再要求主动选择。默认项是暂停，
+    防止一次回车被误记为作者批准方案一。
     """
     baseline_dir = runner.path_resolver.baseline_dir
     items = []
     for i in range(1, n + 1):
         path = Path(baseline_dir) / f"创意方案_{i}.md"
-        title, opening = _read_creative_card(path)
-        items.append((i, title, opening))
+        title, preview = _read_creative_card(path)
+        items.append((i, title, preview))
     print_creative_cards(items)
     options = [f"方案 {i+1}" for i in range(n)]
-    return select("选择一个创意方案", options, default=0) + 1
+    options.append("暂不选择，暂停流程")
+    selected = select("选择一个创意方案", options, default=n)
+    if selected == n:
+        info("未选择创意方案；下次 continue 将重新显示全部方案。")
+        sys.exit(0)
+    return selected + 1
 
 
 if __name__ == "__main__":

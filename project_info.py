@@ -146,6 +146,11 @@ class ProjectInfo:
         """获取目标字数（来自规模档位）。"""
         return self._data.get("target_word_count")
 
+    @property
+    def user_description(self) -> Optional[str]:
+        """获取作者最初输入的原话；后续规划不得用模型摘要替代它。"""
+        return self._data.get("user_description")
+
     def mark_step_completed(self, step: str, round_num: int = 1, phase: str = None,
                             act_num: int = None, option_index: int = None) -> bool:
         """标记步骤已完成。
@@ -182,13 +187,15 @@ class ProjectInfo:
         return self.save()
 
     def initialize(self, genre: str, novel_size: str = "中篇",
-                   target_word_count: int = 300_000) -> bool:
+                   target_word_count: int = 300_000,
+                   user_description: str = "") -> bool:
         """初始化项目信息"""
         self._data = {
             "project_name": self.project_name,
             "genre": genre,
             "novel_size": novel_size,
             "target_word_count": target_word_count,
+            "user_description": (user_description or "").strip(),
             "created_at": datetime.now().isoformat(),
             "current_round": 1,
             "selected_option": None,
@@ -211,10 +218,16 @@ class ProjectInfo:
 
 def create_project_info(project_name: str, genre: str = "都市",
                        novel_size: str = "中篇",
-                       target_word_count: int = 300_000) -> ProjectInfo:
+                       target_word_count: int = 300_000,
+                       user_description: str = "") -> ProjectInfo:
     """创建新项目信息文件"""
     info = ProjectInfo(project_name)
-    info.initialize(genre, novel_size=novel_size, target_word_count=target_word_count)
+    info.initialize(
+        genre,
+        novel_size=novel_size,
+        target_word_count=target_word_count,
+        user_description=user_description,
+    )
     return info
 
 

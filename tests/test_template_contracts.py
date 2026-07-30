@@ -7,7 +7,15 @@ from unittest.mock import patch
 
 import run_workflow
 import workflow_runner
+import project_info as project_info_module
+import path_resolver as path_resolver_module
+from narrative_contract import (
+    DESIRE_DIMENSIONS,
+    NarrativeContract,
+    ReaderDesireInterview,
+)
 from path_resolver import PathResolver, RULES_ROOT, STEP_FILE_MAP
+from project_info import ProjectInfo
 from workflow_runner import STEP_FILES, STEP_NAMES, WorkflowRunner
 
 
@@ -52,13 +60,20 @@ class TemplateContractTests(unittest.TestCase):
 
     def test_machine_readable_markers_survive_narrative_templates(self):
         creative = (RULES_ROOT / "01 创意方案生成.md").read_text(encoding="utf-8")
+        axis = (RULES_ROOT / "05 故事主轴.md").read_text(encoding="utf-8")
         macro = (RULES_ROOT / "05a 幕次框架.md").read_text(encoding="utf-8")
         skeleton = (RULES_ROOT / "05b 幕次核心骨架.md").read_text(encoding="utf-8")
         self.assertIn("# 创意方案：《书名》", creative)
         self.assertIn("## 开篇设想", creative)
-        self.assertIn("## 参考作品", creative)
+        self.assertIn("## 作者欲望映射", creative)
+        self.assertIn("## 反背叛边界", creative)
+        self.assertIn("## 欲望兑现分布", axis)
+        self.assertIn("本节点兑现的核心体验：", axis)
         self.assertIn("幕次总数：N幕", macro)
+        self.assertIn("## 各幕欲望兑现职责", macro)
         self.assertIn("章节数：N章", skeleton)
+        self.assertIn("本章核心体验兑现：", skeleton)
+        self.assertIn("核心设定作用：", skeleton)
 
     def test_summary_writeback_method_exists(self):
         self.assertTrue(hasattr(WorkflowRunner, "sync_summary_to_state"))
@@ -93,15 +108,31 @@ class TemplateContractTests(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertIsNone(table_line.search(content))
 
-    def test_step_prompts_avoid_repeated_negative_instruction_language(self):
-        negative_terms = re.compile(
-            r"禁止|不得|不要|严禁|避免|不允许|绝不|不能|切勿|"
-            r"不强制|无需|不必|不可|不再"
-        )
-        for step in STEP_FILES:
+    def test_executable_templates_inherit_author_contract(self):
+        # 19 是只负责编排 19a—19e 的说明文件，不会直接交给模型。
+        for step in set(STEP_FILES) - {"19"}:
             content = (RULES_ROOT / STEP_FILES[step]).read_text(encoding="utf-8")
             with self.subTest(step=step):
-                self.assertEqual([], negative_terms.findall(content))
+                self.assertIn("作者叙事契约.json", content)
+
+    def test_planning_templates_define_preventive_anti_betrayal_rules(self):
+        system = (RULES_ROOT / "00 系统提示词.md").read_text(encoding="utf-8")
+        calibration = (RULES_ROOT / "00 小说性与题材校准.md").read_text(
+            encoding="utf-8"
+        )
+        development = (RULES_ROOT / "02 创意开发.md").read_text(encoding="utf-8")
+        creative = (RULES_ROOT / "01 创意方案生成.md").read_text(encoding="utf-8")
+        world = (RULES_ROOT / "03 世界观与设定生成.md").read_text(encoding="utf-8")
+        model = (RULES_ROOT / "04a 核心故事模型.md").read_text(encoding="utf-8")
+        self.assertIn("作者锁定的读者欲望及其实际兑现", system)
+        self.assertIn("欲望兑现先于结构正确", calibration)
+        self.assertNotIn("## 参考作品", creative)
+        self.assertIn("不要再生成备选方向", development)
+        self.assertNotIn("## 开发方向比较", development)
+        self.assertIn("核心设定的行动特权", world)
+        self.assertIn("规则必要性审计", world)
+        self.assertIn("主角尊严与成长边界", model)
+        self.assertIn("终局最大兑现", model)
 
     def test_legacy_forced_conflict_phrases_are_removed(self):
         forbidden = (
@@ -122,15 +153,17 @@ class TemplateContractTests(unittest.TestCase):
         development = (RULES_ROOT / "02 创意开发.md").read_text(encoding="utf-8")
         world = (RULES_ROOT / "03 世界观与设定生成.md").read_text(encoding="utf-8")
         people = (RULES_ROOT / "04 人物档案与人物关系.md").read_text(encoding="utf-8")
-        self.assertIn("供用户选择的创意种子", creative)
-        self.assertIn("## 待开发问题", creative)
-        self.assertIn("## 开发方向比较", development)
-        self.assertIn("## 核心故事命题", development)
+        self.assertIn("供作者选择的创意方案", creative)
+        self.assertIn("## 反复故事活动", creative)
+        self.assertIn("## 作者契约复述", development)
+        self.assertIn("## 核心欲望发动机", development)
         self.assertIn("## 因果种子链", development)
         self.assertIn("创意开发案.md", world)
-        self.assertIn("人物每天如何生活", world)
+        self.assertIn("怎样生活", world)
         self.assertIn("现实身份权限", world)
-        self.assertIn("核心人物写得完整，功能单一的配角按实际作用精简", people)
+        self.assertIn("功能单一的配角按实际作用精简", people)
+        self.assertIn("reader_payoff_role", people)
+        self.assertIn("dignity_boundary", people)
         self.assertIn("external_goal", people)
         self.assertIn("resources_and_access", people)
         self.assertIn("goal_alignment_and_conflict", people)
@@ -141,9 +174,11 @@ class TemplateContractTests(unittest.TestCase):
 
     def test_planning_has_a_causal_integration_step(self):
         integration = (RULES_ROOT / "05c 全书规划整合.md").read_text(encoding="utf-8")
-        self.assertIn("沿正向链路追踪", integration)
-        self.assertIn("沿反向链路追踪", integration)
+        self.assertIn("欲望链", integration)
+        self.assertIn("不可替代链", integration)
+        self.assertIn("因果链", integration)
         self.assertIn("可整体更新", integration)
+        self.assertIn("不得修改 `{baseline}/作者叙事契约.json`", integration)
         self.assertIn("核心故事模型.md", integration)
         self.assertIn("05c", STEP_FILES)
 
@@ -157,14 +192,15 @@ class TemplateContractTests(unittest.TestCase):
         self.assertIn("输出路径：{baseline}/创意开发案.md", development)
         self.assertIn("读取：{baseline}/创意开发案.md", model)
         self.assertIn("输出路径：{baseline}/核心故事模型.md", model)
-        self.assertIn("## 主故事发动机", model)
+        self.assertIn("## 核心欲望发动机", model)
+        self.assertIn("## 核心设定不可替代性", model)
         self.assertIn("## 主轴因果节点", model)
         self.assertIn("读取：{baseline}/核心故事模型.md", axis)
         self.assertIn("## 主轴事件因果链", axis)
         self.assertIn("人物采取的行动", axis)
         self.assertIn("对立力量的回应", axis)
         self.assertIn("## 主轴节点分配", macro)
-        self.assertIn("## 本幕事件链总览", skeleton)
+        self.assertIn("## 本幕事件与体验链总览", skeleton)
         self.assertIn("### 具体事件链", skeleton)
         self.assertIn("中心事件", skeleton)
         self.assertIn("下一章原因", skeleton)
@@ -520,6 +556,288 @@ class TemplateContractTests(unittest.TestCase):
         runner = SimpleNamespace(project_info=project_info)
         cursor = run_workflow.compute_resume_cursor(runner, option_count=3)
         self.assertEqual("extract_chapter_counts", cursor.kind)
+
+
+class NarrativeContractTests(unittest.TestCase):
+    @staticmethod
+    def _lock_all(contract: NarrativeContract) -> None:
+        for dimension in DESIRE_DIMENSIONS:
+            contract.record_decision(
+                dimension["key"],
+                f"{dimension['label']}的作者答案",
+                question=f"怎样确定{dimension['label']}？",
+                source="author_custom",
+                proposal={
+                    "recommended_answer": "推荐",
+                    "alternative_answer": "对立",
+                },
+            )
+
+    def test_original_intent_is_persisted_and_never_replaced_by_later_input(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            contract = NarrativeContract(Path(temp_dir) / "novel")
+            self.assertTrue(
+                contract.initialize(
+                    "悟空别怕，唐僧是无敌道祖",
+                    "西游同人",
+                    "长篇",
+                    500_000,
+                )
+            )
+            contract.initialize("模型后来生成的故事摘要", "其他", "短篇", 30_000)
+            reloaded = NarrativeContract(Path(temp_dir) / "novel")
+            self.assertEqual("悟空别怕，唐僧是无敌道祖", reloaded.original_intent)
+            self.assertEqual(
+                [item["key"] for item in DESIRE_DIMENSIONS],
+                reloaded.data["decision_order"],
+            )
+
+    def test_contract_locks_only_after_every_single_dimension_has_author_answer(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            contract = NarrativeContract(Path(temp_dir) / "novel")
+            contract.initialize("原始意图", "玄幻", "中篇", 300_000)
+            self.assertEqual(DESIRE_DIMENSIONS[0], contract.next_dimension())
+            self.assertFalse(contract.is_locked)
+
+            self._lock_all(contract)
+
+            self.assertTrue(contract.is_locked)
+            self.assertEqual([], contract.unresolved_dimensions())
+            self.assertEqual(
+                [item["key"] for item in DESIRE_DIMENSIONS],
+                [item["dimension"] for item in contract.data["decisions"]],
+            )
+            self.assertEqual(
+                {
+                    item["key"]: f"{item['label']}的作者答案"
+                    for item in DESIRE_DIMENSIONS
+                },
+                contract.data["locked_decisions"],
+            )
+
+    def test_selected_creative_seed_is_fingerprinted(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "novel"
+            contract = NarrativeContract(root)
+            contract.initialize("原始意图", "玄幻", "中篇", 300_000)
+            seed = root / "00_baseline" / "创意方案_2.md"
+            seed.write_text("# 创意方案：《护住悟空》\n", encoding="utf-8")
+
+            self.assertTrue(contract.set_selected_seed(2, seed))
+
+            self.assertEqual(2, contract.selected_seed)
+            self.assertEqual(64, len(contract.data["selected_seed_sha256"]))
+
+    def test_interview_defaults_to_author_answer_not_model_recommendation(self):
+        question = {
+            "dimension": "primary_reader_desire",
+            "question": "这本书最先满足什么？",
+            "why_now": "它决定全书方向",
+            "recommended_answer": "无敌师父一路护住悟空",
+            "recommended_benefit": "持续安全感与护短爽感",
+            "recommended_cost": "减少弱者成长叙事",
+            "alternative_answer": "悟空独立解决一切",
+            "alternative_benefit": "强调个人主动性",
+            "alternative_cost": "削弱师徒保护愿望",
+        }
+        interview = ReaderDesireInterview(
+            SimpleNamespace(),
+            SimpleNamespace(),
+        )
+        with (
+            patch("narrative_contract.ui.print_panel"),
+            patch(
+                "narrative_contract.ui.select",
+                return_value=0,
+            ) as choose,
+            patch(
+                "narrative_contract.ui.prompt_multiline",
+                return_value="作者亲自写下的答案",
+            ),
+        ):
+            answer = interview._ask_author(question, DESIRE_DIMENSIONS[0])
+
+        self.assertEqual(("作者亲自写下的答案", "author_custom"), answer)
+        self.assertEqual(0, choose.call_args.kwargs["default"])
+        self.assertEqual("自己回答", choose.call_args.args[1][0])
+
+    def test_interview_resume_reuses_saved_pending_question(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "novel"
+            contract = NarrativeContract(root)
+            contract.initialize("原始意图", "玄幻", "短篇", 100_000)
+            question = {
+                "dimension": "primary_reader_desire",
+                "question": "这本书最先满足什么？",
+                "why_now": "它决定全书方向",
+                "recommended_answer": "持续反击",
+                "recommended_benefit": "稳定爽感",
+                "recommended_cost": "减少压抑篇幅",
+                "alternative_answer": "长期蓄势",
+                "alternative_benefit": "爆发更集中",
+                "alternative_cost": "前期回报较少",
+            }
+            contract.set_pending_question(question)
+
+            # 重新加载契约，模拟问题生成后进程中断，再执行 continue。
+            resumed = NarrativeContract(root)
+            interview = ReaderDesireInterview(
+                SimpleNamespace(dry_run=False),
+                resumed,
+            )
+            with (
+                patch("narrative_contract.sys.stdin.isatty", return_value=True),
+                patch("narrative_contract.ui.print_section"),
+                patch("narrative_contract.ui.note"),
+                patch("narrative_contract.ui.info"),
+                patch.object(interview, "_generate_question") as generate,
+                patch.object(interview, "_ask_author", return_value=None) as ask,
+            ):
+                result = interview.run()
+
+            self.assertFalse(result)
+            generate.assert_not_called()
+            ask.assert_called_once_with(question, DESIRE_DIMENSIONS[0])
+
+    def test_legacy_planning_is_backed_up_before_forced_rebuild(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "novel"
+            baseline = root / "00_baseline"
+            baseline.mkdir(parents=True)
+            (baseline / "故事主轴.md").write_text("旧主轴", encoding="utf-8")
+            contract = NarrativeContract(root)
+            contract.initialize(
+                "恢复的作者原话",
+                "西游同人",
+                "长篇",
+                500_000,
+                legacy_project=True,
+            )
+
+            backup = contract.backup_legacy_planning()
+
+            self.assertEqual("01", contract.rewrite_from)
+            self.assertIsNotNone(backup)
+            self.assertEqual(
+                "旧主轴",
+                (backup / "故事主轴.md").read_text(encoding="utf-8"),
+            )
+            self.assertEqual("旧主轴", (baseline / "故事主轴.md").read_text(encoding="utf-8"))
+
+    def test_incomplete_contract_routes_to_interview_before_any_generation(self):
+        project_info = SimpleNamespace(last_step="05", chapter_counts=[])
+        contract = SimpleNamespace(is_locked=False, rewrite_from=None)
+        runner = SimpleNamespace(project_info=project_info)
+        runner.ensure_narrative_contract = lambda: contract
+
+        cursor = run_workflow.compute_resume_cursor(runner, option_count=3)
+
+        self.assertEqual("reader_desire_interview", cursor.kind)
+
+    def test_locked_contract_without_last_step_resumes_at_first_creative_option(self):
+        project_info = SimpleNamespace(last_step=None, chapter_counts=[])
+        contract = SimpleNamespace(is_locked=True, rewrite_from=None)
+        runner = SimpleNamespace(project_info=project_info)
+        runner.ensure_narrative_contract = lambda: contract
+
+        cursor = run_workflow.compute_resume_cursor(runner, option_count=3)
+
+        self.assertEqual(
+            ("step", "01", 1),
+            (cursor.kind, cursor.step, cursor.option_index),
+        )
+
+    def test_legacy_contract_rebuild_resumes_without_regenerating_finished_options(self):
+        contract = SimpleNamespace(is_locked=True, rewrite_from="01")
+
+        old_info = SimpleNamespace(last_step="05", chapter_counts=[])
+        old_runner = SimpleNamespace(project_info=old_info)
+        old_runner.ensure_narrative_contract = lambda: contract
+        cursor = run_workflow.compute_resume_cursor(old_runner, option_count=3)
+        self.assertEqual(("step", "01", 1), (cursor.kind, cursor.step, cursor.option_index))
+
+        resumed_info = SimpleNamespace(
+            last_step="01",
+            last_step_option_index=3,
+            chapter_counts=[],
+            last_step_phase=None,
+            last_step_round=1,
+            current_round=1,
+            last_step_act=None,
+        )
+        resumed_runner = SimpleNamespace(project_info=resumed_info)
+        resumed_runner.ensure_narrative_contract = lambda: contract
+        cursor = run_workflow.compute_resume_cursor(resumed_runner, option_count=3)
+        self.assertEqual("choose_creative", cursor.kind)
+
+    def test_creative_preview_exposes_ending_and_betrayal_boundary(self):
+        title, preview = run_workflow._extract_creative_meta(
+            "# 创意方案：《护住悟空》\n\n"
+            "## 作者欲望映射\n保护与偏爱\n\n"
+            "## 核心钩子\n师父当场出手\n\n"
+            "## 反复故事活动\n一路护短\n\n"
+            "## 终局兑现\n打上灵山\n\n"
+            "## 反背叛边界\n不把保护写成控制\n\n"
+            "## 开篇设想\n五指山揭帖\n"
+        )
+        self.assertEqual("《护住悟空》", title)
+        self.assertIn("【终局兑现】\n打上灵山", preview)
+        self.assertIn("【反背叛边界】\n不把保护写成控制", preview)
+
+    def test_marker_validation_blocks_planning_output_that_skips_desire_work(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "创意开发案.md"
+            output.write_text("# 创意开发案\n\n## 核心故事前提\n普通故事", encoding="utf-8")
+            runner = object.__new__(WorkflowRunner)
+            runner.path_resolver = SimpleNamespace(baseline_dir=Path(temp_dir))
+
+            ok, reason = runner._validate_reader_contract_outputs("02", [str(output)])
+
+            self.assertFalse(ok)
+            self.assertIn("## 作者契约复述", reason)
+
+    def test_project_info_persists_raw_user_description(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            projects_root = Path(temp_dir)
+            (projects_root / "novel").mkdir()
+            with patch.object(project_info_module, "PROJECTS_ROOT", projects_root):
+                info = ProjectInfo("novel")
+                self.assertTrue(
+                    info.initialize(
+                        "西游同人",
+                        user_description="悟空别怕，唐僧是无敌道祖",
+                    )
+                )
+                reloaded = ProjectInfo("novel")
+            self.assertEqual(
+                "悟空别怕，唐僧是无敌道祖",
+                reloaded.user_description,
+            )
+
+    def test_existing_contract_is_the_only_source_of_original_intent(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            projects_root = Path(temp_dir) / "projects"
+            projects_root.mkdir()
+            with (
+                patch.object(workflow_runner, "PROJECTS_ROOT", projects_root),
+                patch.object(project_info_module, "PROJECTS_ROOT", projects_root),
+                patch.object(path_resolver_module, "PROJECTS_ROOT", projects_root),
+            ):
+                runner = WorkflowRunner(
+                    "novel",
+                    user_description="最初作者原话",
+                )
+                runner.ensure_narrative_contract("最初作者原话")
+                resumed = WorkflowRunner(
+                    "novel",
+                    user_description="后来传入的冲突描述",
+                )
+                contract = resumed.ensure_narrative_contract(
+                    "又一条冲突描述"
+                )
+
+            self.assertEqual("最初作者原话", contract.original_intent)
+            self.assertEqual("最初作者原话", resumed.project_info.user_description)
 
 
 class ReferenceWorkCompatibilityTests(unittest.TestCase):

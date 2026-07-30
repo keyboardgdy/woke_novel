@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README_zh-CN.md)
 
-Fully automated long-form novel generation workflow for Claude CLI or Codex CLI.
+Author-led long-form novel co-creation workflow for Claude CLI or Codex CLI.
 
 ```
 ██╗    ██╗ ██████╗ ██╗  ██╗███████╗    ███╗   ██╗ ██████╗ ██╗   ██╗███████╗██╗
@@ -13,11 +13,11 @@ Fully automated long-form novel generation workflow for Claude CLI or Codex CLI.
 ╚══╝╚══╝  ╚═════╝ ╚═╝  ╚═╝╚══════╝    ╚═╝  ╚═══╝ ╚═════╝   ╚═══╝  ╚══════╝╚══════╝
 ```
 
-**Turn Claude / Codex into Your "Automated Chinese Web Novel Generator"**
+**Lock the experience you want, then let Claude / Codex implement it**
 
 *Pipeline · Multi-Act · Resume from Breakpoint · Strict Template-Driven*
 
-`woke_novel` turns an external model CLI into a structured Chinese web-novel writing pipeline. The tool does not write prose by itself. Instead, it feeds the hard-constrained Markdown templates in `steps/` to Claude or Codex, asks the model to create each artifact, and writes the outputs into `projects/<novel_name>/`.
+`woke_novel` turns an external model CLI into an author-led Chinese web-novel writing pipeline. Before generation, a one-question-at-a-time interview locks the author's original intent, primary reader desire, mandatory payoffs, forbidden reframings, protagonist dignity, recurring story activity, conflict direction, and ending payoff into `作者叙事契约.json`. Claude or Codex then creates each artifact under that contract.
 
 The workflow is designed for resumable, template-driven generation of a roughly 30-chapter Chinese web novel, from idea selection through worldbuilding, characters, story arc, chapter drafts, state tracking, and act summaries.
 
@@ -25,6 +25,8 @@ The workflow is designed for resumable, template-driven generation of a roughly 
 
 - **Claude CLI and Codex CLI support**: choose either backend from the interactive menu or pass `--provider claude/codex` on the command line.
 - **Template-driven pipeline**: 20 workflow templates plus shared writing rules under `steps/`.
+- **Pre-generation author contract**: no creative step runs until all reader-desire decisions are explicitly locked.
+- **Anti-betrayal derivation**: planning layers must amplify the chosen payoff, preserve protagonist dignity, make the core premise indispensable, and culminate in maximum payoff.
 - **Resumable execution**: progress is stored in `projects/<name>/.project_info.json`; `continue` resumes from the recorded cursor.
 - **Multi-session orchestration**: workflow phases are split into separate CLI sessions to keep context boundaries manageable.
 - **Dry-run mode**: use `--dry` to verify pipeline wiring without calling an external model CLI.
@@ -79,7 +81,7 @@ menu.bat       # Windows
 ./menu.command # macOS
 ```
 
-The first run asks you to choose a backend, then guides you through genre selection, project naming, optional user description, idea selection, and full workflow execution.
+The first run asks you to choose a backend, then guides you through genre selection, project naming, the author's raw premise, the one-question-at-a-time desire interview, explicit idea selection, and full workflow execution.
 
 ## Command Line Usage
 
@@ -135,7 +137,8 @@ The full workflow is organized into these major phases:
 
 | Phase | Steps | Main outputs |
 | --- | --- | --- |
-| Idea development | `01` x N, `02` | Creative seeds, developed premise, selected title, reference works |
+| Author contract | Before `01` | Locked reader-desire contract; generation remains blocked while incomplete |
+| Idea development | `01` x N, explicit selection, `02` | Creative seeds, one developed premise, selected-seed fingerprint |
 | World and characters | `03`, `04` | Worldbuilding document, character JSON files, relationship matrix |
 | Core story model | `04a` | Goal, opposition, stakes, story engine, escalation, causal nodes, ending choice |
 | Main arc | `05`, `05a`, `05b`, `05c`, `18` | Causal story arc, act mapping, concrete act skeletons, cross-layer integration, project-level context |
@@ -164,7 +167,7 @@ woke_novel/
 └── projects/
     └── <novel_name>/
         ├── .project_info.json
-        ├── 00_baseline/
+        ├── 00_baseline/     # author contract, planning, and legacy planning history
         ├── 01_plots/
         ├── 02_guides/
         ├── 02_output/       # chapter files and the pre-step-19 backup

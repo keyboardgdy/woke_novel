@@ -125,6 +125,23 @@ def _logs_root() -> Path:
     return Path(__file__).parent / "logs"
 
 
+def _narrative_contract_status(project: str) -> Optional[Dict[str, Any]]:
+    """返回生成前访谈状态；契约尚不存在时返回 ``None``。"""
+    from narrative_contract import DESIRE_DIMENSIONS, NarrativeContract
+
+    contract = NarrativeContract(_projects_root() / project)
+    if not contract.exists:
+        return None
+    total = len(DESIRE_DIMENSIONS)
+    completed = total - len(contract.unresolved_dimensions())
+    return {
+        "locked": contract.is_locked,
+        "completed": completed,
+        "total": total,
+        "updated_at": contract.data.get("updated_at"),
+    }
+
+
 def _is_direct_child(path: Path, parent: Path) -> bool:
     try:
         path.resolve().relative_to(parent.resolve())
@@ -168,13 +185,20 @@ def _summarize_project(name: str) -> Dict[str, Any]:
     """从 .project_info.json 抽取展示字段。"""
     from project_info import get_project_info
     info_obj = get_project_info(name)
+    contract_status = _narrative_contract_status(name)
     info_dict: Dict[str, Any] = {"name": name}
     if not info_obj:
         info_dict.update({
             "genre": "—",
             "novel_name": name,
-            "progress": "—",
-            "last_active": "—",
+            "progress": (
+                f"访谈 {contract_status['completed']}/{contract_status['total']}"
+                if contract_status and not contract_status["locked"]
+                else "—"
+            ),
+            "last_active": _short_time(
+                contract_status["updated_at"] if contract_status else None
+            ),
         })
         return info_dict
 
@@ -187,10 +211,19 @@ def _summarize_project(name: str) -> Dict[str, Any]:
         progress = f"R{current}/{total}"
     elif info_obj.last_step:
         progress = f"{info_obj.last_step}"
+    elif contract_status and not contract_status["locked"]:
+        progress = (
+            f"访谈 {contract_status['completed']}/{contract_status['total']}"
+        )
+    elif contract_status:
+        progress = "访谈完成"
     else:
         progress = "未开始"
     info_dict["progress"] = progress
-    info_dict["last_active"] = _short_time(info_obj.get("last_step_at"))
+    last_active = info_obj.get("last_step_at")
+    if not last_active and contract_status:
+        last_active = contract_status["updated_at"]
+    info_dict["last_active"] = _short_time(last_active)
     return info_dict
 
 
@@ -259,10 +292,12 @@ def select_project_mode() -> Tuple[Optional[str], Optional[str]]:
 
     from project_info import create_project_info
     create_project_info(project, genre, novel_size=novel_size,
-                        target_word_count=cli_module.size_to_word_count(novel_size))
+                        target_word_count=cli_module.size_to_word_count(novel_size),
+                        user_description=user_description)
     WorkflowRunner(project, genre, novel_size=novel_size,
                    target_word_count=cli_module.size_to_word_count(novel_size),
-                   provider=_current_provider)
+                   provider=_current_provider,
+                   user_description=user_description)
     success(f"项目已创建: {project}")
     info(f"补充说明：{user_description}")
     info(f"小说规模：{novel_size}")
@@ -300,6 +335,13 @@ def single_step_mode() -> None:
     option_count = int(option_count_raw) if option_count_raw.isdigit() else 3
     print_section(f"执行 步骤 {step}  {STEP_NAMES[step]}", color=C.PRIMARY)
     runner = WorkflowRunner(project, genre, dry_run=dry_run, provider=_current_provider)
+    if not dry_run:
+        from narrative_contract import ReaderDesireInterview
+        contract = runner.ensure_narrative_contract()
+        if not ReaderDesireInterview(runner, contract).run():
+            warn("作者欲望契约未完成，单步执行已暂停。")
+            press_enter()
+            return
 
     if step == "01" and option_count > 1:
         for i in range(option_count):
@@ -308,15 +350,17 @@ def single_step_mode() -> None:
                 error(f"方案 {i+1} 生成失败")
                 press_enter()
                 return
-        chosen = select(
-            "选择一个创意方案",
-            [f"方案 {i+1}" for i in range(option_count)],
-            default=0,
-            allow_escape=True,
-        )
-        success(f"已选择方案 {chosen + 1}")
-        if not runner.run_step("02", runner.make_display_id(f"creative_development_{chosen+1}"), option_index=chosen+1):
+        from run_workflow import _finalize_creative_selection, select_creative
+        chosen = select_creative(runner, option_count)
+        runner.option_index = chosen
+        seed_path = runner.path_resolver.baseline_dir / f"创意方案_{chosen}.md"
+        runner.narrative_contract().set_selected_seed(chosen, seed_path)
+        runner.narrative_contract().clear_rewrite_marker()
+        success(f"已选择方案 {chosen}")
+        if not runner.run_step("02", runner.make_display_id(f"creative_development_{chosen}"), option_index=chosen):
             error("创意开发失败")
+        else:
+            _finalize_creative_selection(runner, chosen)
     else:
         display_id = runner.make_display_id(step)
         runner.run_step(step, display_id)
@@ -386,17 +430,31 @@ def continue_mode() -> None:
         return
     project = idx
     info_obj = get_project_info(project)
+    contract_status = _narrative_contract_status(project)
 
-    if not info_obj or not info_obj.last_step:
+    if not info_obj or (not info_obj.last_step and contract_status is None):
         error("该项目没有中断点，请使用「完整执行」。")
         press_enter()
         return
 
+    if info_obj.last_step:
+        interrupted_at = info_obj.last_step
+        interrupted_time = info_obj.last_step_at
+    elif contract_status and contract_status["locked"]:
+        interrupted_at = "欲望访谈已完成（将从创意方案继续）"
+        interrupted_time = contract_status["updated_at"]
+    else:
+        interrupted_at = (
+            "欲望访谈"
+            f"（{contract_status['completed']}/{contract_status['total']}）"
+        )
+        interrupted_time = contract_status["updated_at"]
+
     print_subheader(f"项目：{project}", color=C.PRIMARY)
     print_kv([
         ("当前轮次", str(info_obj.current_round)),
-        ("中断步骤", info_obj.last_step or "无"),
-        ("中断时间", _short_time(info_obj.last_step_at)),
+        ("中断步骤", interrupted_at),
+        ("中断时间", _short_time(interrupted_time)),
     ])
 
     if not confirm("确认继续?", default=True, allow_escape=True):

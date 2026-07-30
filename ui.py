@@ -280,10 +280,10 @@ def _display_width(s: str) -> int:
 
 
 def print_creative_cards(items: Sequence[Tuple[int, str, str]]) -> None:
-    """把若干 (序号, 方案名, 开篇设想) 渲染成一摞小卡片。
+    """把若干 (序号, 方案名, 决策预览) 渲染成一摞卡片。
 
     用法：在 `select("选择一个创意方案", ...)` 之前调用一次，让用户在
-    数字选择之前先看到每个方案的标题和开篇缩略，避免只看到 "方案 1/2/3"。
+    数字选择前看见欲望、主轴活动、结局和禁区，而不只是一个漂亮开篇。
 
     items 为空时静默不输出。任一字段为空字符串时显示占位文字。
     """
@@ -294,11 +294,11 @@ def print_creative_cards(items: Sequence[Tuple[int, str, str]]) -> None:
         f"  {I.SPARK}  创意方案预览",
         style=f"bold {C.PRIMARY}",
     )
-    for idx, title, opening in items:
+    for idx, title, preview in items:
         title_text = Text()
         title_text.append(f"  {idx}. ", style=f"bold {C.ACCENT}")
         title_text.append(title or "（未命名方案）", style=f"bold {C.PRIMARY}")
-        body = opening.strip() or "（暂无开篇设想）"
+        body = preview.strip() or "（暂无完整决策预览）"
         panel = Panel(
             Text(body, style=C.MUTED),
             title=title_text,

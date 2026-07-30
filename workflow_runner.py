@@ -25,6 +25,7 @@ from ui import C, I, error, info, line, note, print_section, prompt as ui_prompt
 from path_resolver import PathResolver, PROJECTS_ROOT, LOGS_ROOT, RULES_ROOT
 from project_structure import ProjectStructure
 from project_info import ProjectInfo, create_project_info
+from narrative_contract import NarrativeContract
 
 # 步骤定义（序号 -> 名称）
 STEP_FILES = {
@@ -96,6 +97,18 @@ FINAL_REVISION_REPORT = "终稿重构报告.md"
 FINAL_REVISION_MARKER = "终稿重构完成：是"
 FINAL_REVISION_BATCH_SIZE = 8
 FINAL_REVISION_CONTRACT_VERSION = 2
+
+# 这些标记不是格式装饰，而是让模型在落盘前显式证明：当前层仍由作者欲望
+# 驱动，没有把核心设定降成偶尔出现的标签。
+READER_CONTRACT_MARKERS = {
+    "01": ("## 作者欲望映射", "## 核心设定不可替代性", "## 反背叛边界", "## 终局兑现"),
+    "02": ("## 作者契约复述", "## 核心欲望发动机", "## 反背叛设计", "## 终局最大兑现"),
+    "03": ("## 核心设定的行动特权", "## 规则必要性审计"),
+    "04a": ("## 核心欲望发动机", "## 核心设定不可替代性", "## 主角尊严与成长边界"),
+    "05": ("## 欲望兑现分布", "本节点兑现的核心体验：", "核心设定的不可替代作用："),
+    "05a": ("## 各幕欲望兑现职责",),
+    "05b": ("本章核心体验兑现：", "核心设定作用："),
+}
 
 
 # 中文数字解析（支持 0-99，兼容 "三"/"十"/"十二"/"二十"/"二十六" 等写法）
@@ -232,11 +245,12 @@ class WorkflowRunner:
     def __init__(self, project_name: str, genre: str = "都市", dry_run: bool = False,
                  auto_create: bool = True, max_retries: int = 3,
                  novel_size: str = "中篇", target_word_count: int = 300_000,
-                 provider: str = "claude"):
+                 provider: str = "claude", user_description: str = ""):
         self.project_name = project_name
         self.genre = genre
         self.dry_run = dry_run
         self.provider = self._normalize_provider(provider)
+        self.user_description = (user_description or "").strip()
         self.novel_size = novel_size
         self.target_word_count = target_word_count
         self.round = 1
@@ -270,7 +284,8 @@ class WorkflowRunner:
         self.project_info = ProjectInfo(project_name)
         if not self.project_info.info_file.exists():
             self.project_info.initialize(genre, novel_size=novel_size,
-                                         target_word_count=target_word_count)
+                                         target_word_count=target_word_count,
+                                         user_description=self.user_description)
             self.genre = genre
         else:
             # 从项目信息文件读取已保存的数据
@@ -280,6 +295,11 @@ class WorkflowRunner:
             self.option_index = self.project_info.selected_option
             self.ref_works = self.project_info.ref_works or ""
             self.round = self.project_info.current_round
+            saved_description = self.project_info.user_description or ""
+            if self.user_description and not saved_description:
+                self.project_info.update(user_description=self.user_description)
+                saved_description = self.user_description
+            self.user_description = saved_description or self.user_description
             # 同步到 path_resolver（构造时已用入参建过，这里覆盖成项目档案里的值）
             self.path_resolver.novel_size = self.novel_size
             self.path_resolver.target_word_count = self.target_word_count
@@ -294,6 +314,74 @@ class WorkflowRunner:
     def make_display_id(self, session_name: str) -> str:
         """生成会话ID"""
         return f"novel_{self.project_name}_{session_name}"
+
+    def narrative_contract(self) -> NarrativeContract:
+        """返回绑定当前项目路径的作者叙事契约。项目改名后也能自动重绑。"""
+        return NarrativeContract(self.path_resolver.project_root)
+
+    def recover_user_description_from_logs(self) -> str:
+        """为旧项目从最早的步骤01日志恢复作者原话。
+
+        旧版没有把 ``user_description`` 写入项目档案，但完整渲染 Prompt
+        保存在日志中。只读最早一次创意日志，避免把后续模型摘要误当作者输入。
+        """
+        log_dir = LOGS_ROOT / self.project_name
+        if not log_dir.is_dir():
+            return ""
+        candidates = sorted(
+            log_dir.glob("*_step_01_*.log"),
+            key=lambda path: (
+                int(path.name.split("_", 1)[0])
+                if path.name.split("_", 1)[0].isdigit()
+                else 10**9
+            ),
+        )
+        pattern = re.compile(r"(?m)^用户描述[：:]\s*(.*?)\s*$")
+        for path in candidates:
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            match = pattern.search(text)
+            if match:
+                value = match.group(1).strip()
+                if value and value != "无":
+                    return value
+        return ""
+
+    def ensure_narrative_contract(
+        self, user_description: str = ""
+    ) -> NarrativeContract:
+        """建立或加载生成前欲望契约，并迁移旧项目。"""
+        contract = self.narrative_contract()
+        supplied = (user_description or "").strip()
+        persisted = self.project_info.user_description or self.user_description
+        # 契约一旦存在，其中的 original_intent 就是唯一不可变原话。
+        # 后来的 CLI 参数只能补空白，不能制造 `.project_info.json` 与契约
+        # 各持一套“作者原意”的双重真相。
+        recovered = (
+            contract.original_intent
+            or supplied
+            or persisted
+            or self.recover_user_description_from_logs()
+        )
+        if recovered and recovered != self.project_info.user_description:
+            self.project_info.update(user_description=recovered)
+        self.user_description = recovered
+
+        legacy_project = not contract.exists and bool(self.project_info.last_step)
+        contract.initialize(
+            recovered,
+            self.genre,
+            self.novel_size,
+            self.target_word_count,
+            legacy_project=legacy_project,
+        )
+        if legacy_project:
+            backup = contract.backup_legacy_planning()
+            if backup:
+                warn(f"旧版未审批规划已备份：{backup}")
+        return contract
 
     def _restore_step_sequence(self) -> None:
         """从 ``logs/<project>/`` 扫描已有日志，恢复 ``_step_sequence``。
@@ -346,8 +434,22 @@ class WorkflowRunner:
         if not step_prompt.strip():
             raise ValueError("当前步骤模板为空")
 
+        contract = self.narrative_contract()
+        contract_directive = ""
+        if contract.exists:
+            contract_path = str(contract.path.resolve()).replace("\\", "/")
+            contract_directive = (
+                "\n\n# 作者欲望最高优先级\n\n"
+                f"首先读取：{contract_path}\n\n"
+                "其中 original_intent 是不可改写的作者原话，locked_decisions "
+                "是作者逐题裁决后的最高创作约束。后续规划、结构完整性、题材惯例、参考作品和"
+                "模型自认为更成熟的主题都必须为它服务。若当前任务会把作者"
+                "想看的体验改写成需要被纠正的缺陷，停止写入并报告冲突。"
+            )
+
         return (
             self.load_system_prompt()
+            + contract_directive
             + "\n\n---\n\n"
             + "# 当前步骤模板\n\n"
             + step_prompt.lstrip()
@@ -1941,12 +2043,91 @@ class WorkflowRunner:
             chapter_counts.append(count)
         return chapter_counts
 
+    def _validate_reader_contract_outputs(
+        self, step: str, output_patterns: List[str]
+    ) -> Tuple[bool, str]:
+        """检查规划产物是否保留了防止欲望漂移的结构标记。
+
+        这是 fail-closed 的合同检查，只阻断缺少关键思考层的产物，不尝试
+        自动替模型改写内容。真正的生成方向由模板与作者契约在写入前决定。
+        """
+        if step == "05c":
+            checks = [
+                (
+                    self.path_resolver.baseline_dir / "故事主轴.md",
+                    READER_CONTRACT_MARKERS["05"],
+                ),
+                (
+                    self.path_resolver.baseline_dir / "幕次框架.md",
+                    READER_CONTRACT_MARKERS["05a"],
+                ),
+            ]
+            skeletons = sorted(
+                self.path_resolver.baseline_dir.glob("核心骨架_*.md")
+            )
+            checks.extend(
+                (path, READER_CONTRACT_MARKERS["05b"]) for path in skeletons
+            )
+            for path, markers in checks:
+                if not path.is_file():
+                    return False, f"契约校验缺少规划文件：{path}"
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError) as exc:
+                    return False, f"契约校验无法读取 {path}: {exc}"
+                missing = [marker for marker in markers if marker not in text]
+                if missing:
+                    return (
+                        False,
+                        f"{path.name} 缺少作者欲望标记：{', '.join(missing)}",
+                    )
+            return True, ""
+
+        markers = READER_CONTRACT_MARKERS.get(step)
+        if not markers:
+            return True, ""
+
+        paths: List[Path] = []
+        for pattern in output_patterns:
+            matches = [Path(value) for value in glob.glob(pattern)]
+            if matches:
+                paths.extend(matches)
+            else:
+                candidate = Path(pattern)
+                if candidate.is_file():
+                    paths.append(candidate)
+        if not paths:
+            return False, f"步骤 {step} 没有可执行作者欲望校验的产物"
+
+        combined = ""
+        for path in paths:
+            try:
+                combined += "\n" + path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                return False, f"契约校验无法读取 {path}: {exc}"
+        missing = [marker for marker in markers if marker not in combined]
+        if missing:
+            return (
+                False,
+                f"步骤 {step} 缺少作者欲望标记：{', '.join(missing)}",
+            )
+        return True, ""
+
     def run_step(self, step: str, display_id: str = None,
                  session_uuid: str = None, option_index: int = None,
                  user_description: str = "", ref_works: str = None,
                  act_num: int = None, phase: Optional[str] = None,
                  novel_size: str = None, target_word_count: int = None) -> bool:
         """运行单个步骤（三层流程）"""
+        if not self.dry_run and step in STEP_FILES:
+            contract = self.narrative_contract()
+            if not contract.is_locked:
+                error(
+                    "作者叙事契约尚未锁定，拒绝生成。"
+                    "请先通过 loop 或 continue 完成生成前欲望访谈。"
+                )
+                return False
+
         if step == "19":
             return self.run_final_revision_phase()
 
@@ -1973,8 +2154,14 @@ class WorkflowRunner:
 
             # 第二层：替换变量
             self._current_act_num = act_num
+            effective_user_description = (
+                user_description
+                if (user_description or "").strip()
+                else getattr(self, "user_description", "")
+            )
             prompt = self.resolve_prompt(template, option_index=option_index,
-                                        user_description=user_description, ref_works=ref_works,
+                                        user_description=effective_user_description,
+                                        ref_works=ref_works,
                                         act_num=act_num, phase=phase,
                                         novel_size=novel_size, target_word_count=target_word_count)
             output_patterns = self._extract_expected_output_patterns(prompt)
@@ -2027,6 +2214,14 @@ class WorkflowRunner:
                     else:
                         warn("stdout 内未抽到可兜底的 markdown 块，将按失败处理")
                         error(f"步骤 {step} 产物验证失败：{validation_error}")
+
+            if cli_ok and outputs_ok:
+                contract_ok, contract_error = self._validate_reader_contract_outputs(
+                    step, output_patterns
+                )
+                if not contract_ok:
+                    outputs_ok = False
+                    error(f"步骤 {step} 作者欲望契约校验失败：{contract_error}")
 
             # 只有 CLI 与产物契约都通过，才标记步骤完成。
             if cli_ok and outputs_ok:
